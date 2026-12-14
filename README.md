@@ -76,7 +76,7 @@ dotnet publish .\LengJiaoConnect.Avalonia.csproj -c Release -r win-x64 --self-co
 
 产物位于 `bin\Release\net8.0-windows10.0.17763.0\LengJiaoConnect.exe`（或 `publish\LengJiaoConnect.exe`），`Tools\` 与 `HelperApk\` 会自动随产物复制。
 
-### Android 手机端助手（`v1.4 / versionCode 6`）
+### Android 手机端助手（`v1.5 / versionCode 7`）
 
 ```powershell
 cd .\HelperApk

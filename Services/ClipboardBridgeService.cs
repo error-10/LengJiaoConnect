@@ -23,12 +23,15 @@ public sealed class ClipboardBridgeService : IDisposable
     private CancellationTokenSource? _cts;
     private volatile bool _ready;
     private volatile string _mode = "";
+    private volatile int _uid = -1;
     private volatile bool _disposed;
 
     public bool IsReady => _ready && _process is { HasExited: false };
     public string Mode => _mode;
+    public int Uid => _uid;
 
     public event Action<string>? ClipboardReceived;
+    public event EventHandler? Disconnected;
 
     public async Task<bool> StartAsync(string serial, string localApkPath, CancellationToken ct = default)
     {
@@ -44,6 +47,10 @@ public sealed class ClipboardBridgeService : IDisposable
                 Log.Warn("ClipBridge", "找不到本地助手 APK：" + localApkPath);
                 return false;
             }
+
+            // 清理手机上可能残留的旧 ClipBridge 进程（防止旧版 uid=0 残留进程污染剪贴板）
+            await Adb.ShellAsync(serial, "pkill -f com.lengjiao.helper.ClipBridge 2>/dev/null || true", 4000, ct)
+                .ConfigureAwait(false);
 
             // 推送最新内置 APK 到 /data/local/tmp（约 165 KB），确保始终包含最新 ClipBridge 类
             var pushed = await Adb.PushAsync(serial, localApkPath, RemoteTmpApk, ct).ConfigureAwait(false);
@@ -64,10 +71,19 @@ public sealed class ClipboardBridgeService : IDisposable
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
+            // 若 adbd 运行在 root (uid=0，如 KernelSU / adb root)，Android 会拦截 root 读后台剪贴板，
+            // 必须主动降权到 uid=2000 (com.android.shell) 运行，普通免 Root 机型本身即是 uid=2000 直接运行。
+            var launchCmd =
+                $"if [ \"$(id -u)\" = \"0\" ]; then " +
+                $"su 2000 -c 'CLASSPATH={RemoteTmpApk} app_process / com.lengjiao.helper.ClipBridge'; " +
+                $"else " +
+                $"CLASSPATH={RemoteTmpApk} app_process / com.lengjiao.helper.ClipBridge; " +
+                $"fi";
+
             psi.ArgumentList.Add("-s");
             psi.ArgumentList.Add(serial);
             psi.ArgumentList.Add("shell");
-            psi.ArgumentList.Add($"CLASSPATH={RemoteTmpApk} app_process / com.lengjiao.helper.ClipBridge");
+            psi.ArgumentList.Add(launchCmd);
 
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             if (!proc.Start())
@@ -97,7 +113,7 @@ public sealed class ClipboardBridgeService : IDisposable
                 return false;
             }
 
-            Log.Info("ClipBridge", $"已就绪（{serial} · 模式 {_mode}）");
+            Log.Info("ClipBridge", $"已就绪（{serial} · 模式 {_mode} · uid={_uid}）");
             return true;
         }
         catch (Exception ex)
@@ -132,6 +148,7 @@ public sealed class ClipboardBridgeService : IDisposable
                     {
                         case "ready":
                             _mode = root.TryGetProperty("mode", out var mp) ? (mp.GetString() ?? "event") : "event";
+                            _uid = root.TryGetProperty("uid", out var up) && up.TryGetInt32(out var uidVal) ? uidVal : -1;
                             _ready = true;
                             readyTcs.TrySetResult(true);
                             break;
@@ -163,8 +180,14 @@ public sealed class ClipboardBridgeService : IDisposable
         }
         finally
         {
+            var wasReady = _ready;
             _ready = false;
             readyTcs.TrySetResult(false);
+            if (wasReady && !ct.IsCancellationRequested && !_disposed)
+            {
+                Log.Warn("ClipBridge", "通道已断开，将等待重连");
+                Disconnected?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 

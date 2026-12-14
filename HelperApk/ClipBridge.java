@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.IOnPrimaryClipChangedListener;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Process;
 
 import org.json.JSONObject;
 
@@ -146,9 +147,16 @@ public final class ClipBridge {
             Object[] invokeArgs = buildArgs(getPrimaryClipMethod.getParameterTypes(), null, null);
             ClipData clip = (ClipData) getPrimaryClipMethod.invoke(clipboardService, invokeArgs);
             if (clip == null || clip.getItemCount() == 0) return null;
-            CharSequence seq = clip.getItemAt(0).getText();
-            return seq == null ? null : seq.toString();
+            ClipData.Item item = clip.getItemAt(0);
+            CharSequence seq = item.getText();
+            if (seq != null && seq.length() > 0) return seq.toString();
+            String html = item.getHtmlText();
+            if (html != null && !html.isEmpty()) return html;
+            if (item.getUri() != null) return item.getUri().toString();
+            return null;
         } catch (Throwable t) {
+            Throwable cause = t.getCause() != null ? t.getCause() : t;
+            emitError("getPrimaryClip: " + cause.getClass().getSimpleName() + ": " + cause.getMessage());
             return null;
         }
     }
@@ -163,7 +171,8 @@ public final class ClipBridge {
             Object[] invokeArgs = buildArgs(setPrimaryClipMethod.getParameterTypes(), clip, null);
             setPrimaryClipMethod.invoke(clipboardService, invokeArgs);
         } catch (Throwable t) {
-            emitError("setPrimaryClip: " + t.getMessage());
+            Throwable cause = t.getCause() != null ? t.getCause() : t;
+            emitError("setPrimaryClip: " + cause.getClass().getSimpleName() + ": " + cause.getMessage());
         }
     }
 
@@ -236,7 +245,10 @@ public final class ClipBridge {
 
     private static void emitReady(boolean eventDriven) {
         try {
-            emitJson(new JSONObject().put("t", "ready").put("mode", eventDriven ? "event" : "poll"));
+            emitJson(new JSONObject()
+                    .put("t", "ready")
+                    .put("mode", eventDriven ? "event" : "poll")
+                    .put("uid", Process.myUid()));
         } catch (Throwable ignored) {
         }
     }

@@ -19,6 +19,7 @@ import android.media.session.PlaybackState;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -273,6 +274,10 @@ public class HelperService extends NotificationListenerService {
     // ---------------------------------------------------------------- 剪贴板 → PC
 
     private void startClipboardWatcher() {
+        // Android 10+ 禁止普通后台应用读取剪贴板，交由 PC 端 ADB ClipBridge 接管，避免无效轮询刷屏日志
+        if (Build.VERSION.SDK_INT >= 29) {
+            return;
+        }
         clipboardThread = new Thread(new Runnable() {
             @Override
             public void run() {

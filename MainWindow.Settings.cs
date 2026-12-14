@@ -35,7 +35,7 @@ public partial class MainWindow
     private static string ResolveCurrentVersion()
     {
         var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v == null ? "3.3.0" : $"{v.Major}.{v.Minor}.{v.Build}";
+        return v == null ? "3.3.1" : $"{v.Major}.{v.Minor}.{v.Build}";
     }
 
     private void WireHelperEvents(HelperClient helper, int epoch)

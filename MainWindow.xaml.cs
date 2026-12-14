@@ -27,12 +27,31 @@ namespace LengJiaoConnect;
 public partial class MainWindow : SukiUI.Controls.SukiWindow
 {
     private const uint WM_CLIPBOARDUPDATE = 0x031D;
+    private const uint CF_UNICODETEXT = 13;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool AddClipboardFormatListener(IntPtr hwnd);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool CloseClipboard();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetClipboardData(uint uFormat);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GlobalLock(IntPtr hMem);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GlobalUnlock(IntPtr hMem);
 
     private static readonly IBrush BrushOnline = new SolidColorBrush(Color.Parse("#3B82F6"));
     private static readonly IBrush BrushOffline = new SolidColorBrush(Color.Parse("#6F8096"));
@@ -66,8 +85,10 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     private DispatcherTimer? _mediaTimer;
     private DispatcherTimer? _statusTimer;
     private DispatcherTimer? _themeTimer;
+    private DispatcherTimer? _clipSeqTimer;
     private TrayIcon? _tray;
     private IntPtr _clipboardHwnd;
+    private uint _lastClipSeq;
     private bool _openedOnce;
     private bool _realExit;
     private bool _uiReady;
@@ -89,6 +110,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
         _scrcpy.StatusChanged += OnCastStatus;
         _clipBridge.ClipboardReceived += OnClipboardReceived;
+        _clipBridge.Disconnected += OnClipBridgeDisconnected;
         WindowsNotificationService.Initialize();
         WindowsNotificationService.Activated += () => Dispatcher.UIThread.Post(RestoreFromTray);
 
@@ -270,6 +292,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         _mediaTimer?.Stop();
         _statusTimer?.Stop();
         _themeTimer?.Stop();
+        _clipSeqTimer?.Stop();
         _perfTimer?.Stop();
         _smsFlushTimer?.Stop();
         _searchTimer?.Stop();
@@ -293,13 +316,28 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         if (!OperatingSystem.IsWindows()) return;
         try
         {
+            _lastClipSeq = GetClipboardSequenceNumber();
             var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            if (handle == IntPtr.Zero) return;
-            if (AddClipboardFormatListener(handle))
+            if (handle != IntPtr.Zero && AddClipboardFormatListener(handle))
             {
                 _clipboardHwnd = handle;
                 Win32Properties.AddWndProcHookCallback(this, ClipboardWndProc);
             }
+
+            // 轻量序列号兜底（每 500ms 检查 Win32 GetClipboardSequenceNumber），
+            // 防止托盘隐藏或自绘标题栏场景下漏掉 WM_CLIPBOARDUPDATE。
+            _clipSeqTimer?.Stop();
+            _clipSeqTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _clipSeqTimer.Tick += (_, _) =>
+            {
+                var seq = GetClipboardSequenceNumber();
+                if (seq != _lastClipSeq)
+                {
+                    _lastClipSeq = seq;
+                    _ = PushLocalClipboardToPhoneAsync();
+                }
+            };
+            _clipSeqTimer.Start();
         }
         catch (Exception ex)
         {
@@ -309,6 +347,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
     private void StopClipboardWatcher()
     {
+        _clipSeqTimer?.Stop();
         if (_clipboardHwnd == IntPtr.Zero) return;
         try
         {
@@ -322,25 +361,55 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     private IntPtr ClipboardWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == WM_CLIPBOARDUPDATE)
+        {
+            _lastClipSeq = GetClipboardSequenceNumber();
             _ = PushLocalClipboardToPhoneAsync();
+        }
         return IntPtr.Zero;
+    }
+
+    private static string? TryReadWin32ClipboardText()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        if (!OpenClipboard(IntPtr.Zero)) return null;
+        try
+        {
+            var handle = GetClipboardData(CF_UNICODETEXT);
+            if (handle == IntPtr.Zero) return null;
+            var ptr = GlobalLock(handle);
+            if (ptr == IntPtr.Zero) return null;
+            try { return Marshal.PtrToStringUni(ptr); }
+            finally { GlobalUnlock(handle); }
+        }
+        finally
+        {
+            CloseClipboard();
+        }
     }
 
     private async Task PushLocalClipboardToPhoneAsync()
     {
-        if (!_settings.SyncClipboard || Clipboard is null) return;
+        if (!_settings.SyncClipboard) return;
         if (!_clipBridge.IsReady && _helper is not { IsConnected: true }) return;
         try
         {
-            var text = await Clipboard.TryGetTextAsync();
+            var text = TryReadWin32ClipboardText();
+            if (string.IsNullOrEmpty(text) && Clipboard is not null)
+                text = await Clipboard.TryGetTextAsync();
             if (string.IsNullOrEmpty(text)) return;
             if (string.Equals(text, _lastClip, StringComparison.Ordinal)) return;
             _lastClip = text;
 
             if (_clipBridge.IsReady && await _clipBridge.SendClipAsync(text))
+            {
+                Log.Info("ClipBridge", $"PC → 手机已同步（{text.Length} 字符）");
                 return;
+            }
             if (_helper is { IsConnected: true })
+            {
                 await _helper.SendClipAsync(text);
+                Log.Info("Helper", $"PC → 手机已同步（{text.Length} 字符）");
+            }
         }
         catch (Exception ex)
         {
@@ -611,6 +680,40 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         finally
         {
             _deviceSwitchGate.Release();
+        }
+    }
+
+    private void OnClipBridgeDisconnected(object? sender, EventArgs e)
+    {
+        var serial = _serial;
+        var epoch = _deviceEpoch;
+        if (string.IsNullOrEmpty(serial)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_deviceEpoch != epoch || !string.Equals(_serial, serial, StringComparison.Ordinal)) return;
+            BadgeClipBridge.IsVisible = false;
+            _ = ReconnectClipBridgeAsync(serial, epoch);
+        });
+    }
+
+    private async Task ReconnectClipBridgeAsync(string serial, int epoch)
+    {
+        await Task.Delay(2500);
+        for (var i = 0; i < 3; i++)
+        {
+            if (_deviceEpoch != epoch || !string.Equals(_serial, serial, StringComparison.Ordinal)) return;
+            if (_clipBridge.IsReady) return;
+            if (await _clipBridge.StartAsync(serial, HelperApkPath))
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_deviceEpoch != epoch || !string.Equals(_serial, serial, StringComparison.Ordinal)) return;
+                    BadgeClipBridge.IsVisible = true;
+                    TxtClipBridgeState.Text = _clipBridge.Mode == "event" ? "双向剪贴板就绪（实时）" : "双向剪贴板就绪";
+                });
+                return;
+            }
+            await Task.Delay(3000 * (i + 1));
         }
     }
 
@@ -888,7 +991,11 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
             try
             {
                 if (Clipboard is not null)
+                {
                     await Clipboard.SetTextAsync(text);
+                    if (OperatingSystem.IsWindows()) _lastClipSeq = GetClipboardSequenceNumber();
+                    Log.Info("ClipBridge", $"手机 → PC 已同步（{text.Length} 字符）");
+                }
             }
             catch (Exception ex) { Log.Warn("写剪贴板失败：" + ex.Message); }
         });
