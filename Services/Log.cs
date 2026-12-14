@@ -3,7 +3,7 @@ using System.Text;
 
 namespace LengJiaoConnect.Services;
 
-/// <summary>极简日志：所有异常都必须留痕，不允许再出现空 catch 无记录。</summary>
+/// <summary>轻量文件日志，统一记录运行状态与异常堆栈。</summary>
 public static class Log
 {
     private static readonly object Gate = new();
@@ -39,6 +39,6 @@ public static class Log
                     Encoding.UTF8);
             }
         }
-        catch { /* 日志本身不能反过来把程序弄崩 */ }
+        catch { /* 避免日志写入异常影响主流程 */ }
     }
 }

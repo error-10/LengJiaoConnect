@@ -42,7 +42,7 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    // 把 Suki 的默认蓝换成品牌冰青，视觉上才和手机端一致
+    // 覆盖 Suki 默认强调色为品牌冰青色，保持整体视觉一致
     private static void ApplyBrandTheme()
     {
         try

@@ -8,7 +8,7 @@ using LengJiaoConnect.Services;
 
 namespace LengJiaoConnect;
 
-// 设备性能采样：只在主窗口可见时跑，隐藏/最小化立即停，避免无意义地唤醒手机。
+// 设备性能采样：仅在主窗口可见时运行，隐藏或最小化时自动暂停，避免无效唤醒设备。
 public partial class MainWindow
 {
     private static readonly IBrush PerfBrushCool = new SolidColorBrush(Color.Parse("#6FD3FF"));

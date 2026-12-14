@@ -920,7 +920,7 @@
                                 </ScrollViewer>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <Button x:Name="BtnJumpRoot" Classes="quickChip" Content="根目录 /" Tag="/" Click="QuickJump_Click" IsVisible="False" />
-                                    <Button Classes="quickChip" Content="SD卡" Tag="/sdcard/" Click="QuickJump_Click" />
+                                    <Button Classes="quickChip" Content="SD 卡" Tag="/sdcard/" Click="QuickJump_Click" />
                                     <Button Classes="quickChip" Content="下载" Tag="/sdcard/Download/" Click="QuickJump_Click" />
                                     <Button Classes="quickChip" Content="相册" Tag="/sdcard/DCIM/" Click="QuickJump_Click" />
                                 </StackPanel>
@@ -929,10 +929,10 @@
                             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                                 <TextBox x:Name="TxtPath" Grid.Column="0" Text="/sdcard/" KeyDown="TxtPath_KeyDown" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12.5" />
                                 <Button x:Name="BtnPathGo" Grid.Column="1" Classes="ghost" Content="前往" Click="BtnPathGo_Click" />
-                                <Button x:Name="BtnUp" Grid.Column="2" Classes="roundIcon" Width="38" Height="38" Click="BtnUp_Click" ToolTip.Tip="上一级 (Backspace)">
+                                <Button x:Name="BtnUp" Grid.Column="2" Classes="roundIcon" Width="38" Height="38" Click="BtnUp_Click" ToolTip.Tip="上一级（Backspace）">
                                     <Path Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource Ink}" StrokeThickness="1.8" Data="M12,19 V5 M6,11 L12,5 L18,11" />
                                 </Button>
-                                <Button x:Name="BtnRefreshFiles" Grid.Column="3" Classes="roundIcon" Width="38" Height="38" Click="BtnRefreshFiles_Click" ToolTip.Tip="刷新 (F5)">
+                                <Button x:Name="BtnRefreshFiles" Grid.Column="3" Classes="roundIcon" Width="38" Height="38" Click="BtnRefreshFiles_Click" ToolTip.Tip="刷新（F5）">
                                     <Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource Ink}" StrokeThickness="1.8" Data="M20,12 A8,8 0 1 1 17.6,6.4 M17.6,2.5 V6.8 H13.3" />
                                 </Button>
                             </Grid>
@@ -941,8 +941,8 @@
                                 <Button x:Name="BtnUpload" Grid.Column="0" Classes="primary" Content="上传" Click="BtnUpload_Click" />
                                 <Button x:Name="BtnDownload" Grid.Column="1" Classes="ghost" Content="下载" Click="BtnDownload_Click" />
                                 <Button x:Name="BtnNewFolder" Grid.Column="2" Classes="ghost" Content="新建文件夹" Click="BtnNewFolder_Click" />
-                                <Button x:Name="BtnRename" Grid.Column="3" Classes="ghost" Content="重命名" Click="BtnRename_Click" ToolTip.Tip="重命名 (F2)" />
-                                <Button x:Name="BtnDelete" Grid.Column="4" Classes="danger" Content="删除" Click="BtnDelete_Click" ToolTip.Tip="删除 (Delete)" />
+                                <Button x:Name="BtnRename" Grid.Column="3" Classes="ghost" Content="重命名" Click="BtnRename_Click" ToolTip.Tip="重命名（F2）" />
+                                <Button x:Name="BtnDelete" Grid.Column="4" Classes="danger" Content="删除" Click="BtnDelete_Click" ToolTip.Tip="删除（Delete）" />
                                 <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <Border CornerRadius="999" Background="#1A6FD3FF" Padding="9,3" IsVisible="{Binding #TxtFileSelection.IsVisible}">
                                         <TextBlock x:Name="TxtFileSelection" Text="" FontSize="11.5" Foreground="#8EE0FF" IsVisible="False" />
@@ -979,7 +979,7 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                     </Border>
-                    <TextBlock x:Name="PanelFilesEmpty" Grid.Row="1" Text="这个目录是空的" Classes="caption" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
+                    <TextBlock x:Name="PanelFilesEmpty" Grid.Row="1" Text="当前目录为空" Classes="caption" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
                 </Grid>
 
                 <!-- ═══════════ 应用 ═══════════ -->
@@ -1049,7 +1049,7 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
-                            <TextBlock x:Name="PanelAppsEmpty" Text="还没有应用数据，点右上角刷新" Classes="caption" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
+                            <TextBlock x:Name="PanelAppsEmpty" Text="暂无应用数据，请点击右上角刷新" Classes="caption" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
                         </Grid>
                     </Border>
                 </Grid>
@@ -1156,7 +1156,7 @@
                                             </StackPanel>
                                             <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                 <Button x:Name="BtnPhoneUpdate" Classes="primary" MinHeight="0" Padding="13,7" FontSize="12.5" Content="更新助手" Click="BtnInstallHelper_Click" IsVisible="False" />
-                                                <TextBlock Text="随客户端打包分发，连上设备自动比对" Classes="caption" FontSize="11.5" VerticalAlignment="Center" IsVisible="{Binding !#BtnPhoneUpdate.IsVisible}" />
+                                                <TextBlock Text="随客户端内置分发，连接设备后自动比对" Classes="caption" FontSize="11.5" VerticalAlignment="Center" IsVisible="{Binding !#BtnPhoneUpdate.IsVisible}" />
                                             </StackPanel>
                                         </Grid>
                                     </Border>
@@ -1247,7 +1247,7 @@
             </Grid>
         </Grid>
 
-        <!-- 设备浮层：点顶栏胶囊打开 -->
+        <!-- 设备浮层：点击顶栏设备胶囊展开 -->
         <Grid x:Name="DevicePopoverHost" Grid.RowSpan="2" Grid.ColumnSpan="2" IsVisible="False" ZIndex="30">
             <Border Background="#01000000" PointerPressed="CloseDevicePopover" />
             <Border x:Name="DevicePopover" Width="404" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,128,24,0"
@@ -1257,7 +1257,7 @@
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <StackPanel Spacing="2">
                             <TextBlock Classes="section" Text="设备" />
-                            <TextBlock x:Name="TxtPopoverHint" Classes="caption" Text="点一下切换要控制的那台" />
+                            <TextBlock x:Name="TxtPopoverHint" Classes="caption" Text="点击切换当前控制设备" />
                         </StackPanel>
                         <Button Grid.Column="1" x:Name="BtnPopoverRefresh" Classes="roundIcon" Width="34" Height="34"
                                 VerticalAlignment="Center" Click="BtnPopoverRefresh_Click" ToolTip.Tip="刷新设备与局域网发现">
@@ -1285,7 +1285,7 @@
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                     <Border Background="#146FD3FF" CornerRadius="6" Padding="7,2" IsVisible="{Binding IsWireless}">
-                                                        <TextBlock Text="WiFi" FontSize="10.5" Foreground="{StaticResource Brand}" />
+                                                        <TextBlock Text="Wi-Fi" FontSize="10.5" Foreground="{StaticResource Brand}" />
                                                     </Border>
                                                     <Border Background="#12FFFFFF" CornerRadius="6" Padding="7,2" IsVisible="{Binding !IsWireless}">
                                                         <TextBlock Text="USB" FontSize="10.5" Foreground="{StaticResource InkDim}" />
@@ -1298,13 +1298,13 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock x:Name="TxtPopoverEmpty" Text="没有发现已连接设备" Classes="caption" IsVisible="False" Margin="4,6" />
+                            <TextBlock x:Name="TxtPopoverEmpty" Text="未发现已连接设备" Classes="caption" IsVisible="False" Margin="4,6" />
                         </StackPanel>
                     </ScrollViewer>
 
                     <!-- mDNS 自动发现的无线设备 -->
                     <StackPanel x:Name="PanelMdnsFound" Spacing="6" IsVisible="False">
-                        <TextBlock Classes="overline" Text="局域网发现（点一下直连）" />
+                        <TextBlock Classes="overline" Text="局域网发现（点击直连）" />
                         <ItemsControl x:Name="ListMdnsDevices">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -1334,7 +1334,7 @@
                         <Button Grid.Column="2" x:Name="BtnPopoverConnect" Classes="primary" Content="连接" Click="BtnPopoverConnect_Click" />
                     </Grid>
                     <TextBlock x:Name="TxtPopoverStatus" Classes="caption" Text="" TextWrapping="Wrap" />
-                    <Button x:Name="BtnPopoverPairToggle" Classes="ghost" MinHeight="0" Padding="12,7" FontSize="12.5" Content="新设备需要配对码？" HorizontalAlignment="Left" Click="BtnPopoverPairToggle_Click" />
+                    <Button x:Name="BtnPopoverPairToggle" Classes="ghost" MinHeight="0" Padding="12,7" FontSize="12.5" Content="无线配对（配对码）" HorizontalAlignment="Left" Click="BtnPopoverPairToggle_Click" />
                     <StackPanel x:Name="PanelPopoverPair" Spacing="8" IsVisible="False">
                         <TextBlock Classes="caption" TextWrapping="Wrap"
                                    Text="手机：无线调试 → 使用配对码配对设备。配对端口与连接端口不同，配对后会自动探测连接端口。" />
@@ -1361,8 +1361,8 @@
                 Background="#C807101A" BorderBrush="#6FD3FF" BorderThickness="2" CornerRadius="20" Margin="22">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
                 <Path Width="40" Height="40" Stretch="Uniform" Fill="#6FD3FF" HorizontalAlignment="Center" Data="M12,3 V16 M6,10 L12,16 L18,10 M4,19 H20" Stroke="#6FD3FF" StrokeThickness="1" />
-                <TextBlock Text="松手上传" FontSize="24" FontWeight="DemiBold" HorizontalAlignment="Center" />
-                <TextBlock x:Name="TxtDropHint" Text="文件会传到当前目录" Classes="caption" HorizontalAlignment="Center" />
+                <TextBlock Text="拖放上传" FontSize="24" FontWeight="DemiBold" HorizontalAlignment="Center" />
+                <TextBlock x:Name="TxtDropHint" Text="文件将上传至当前目录" Classes="caption" HorizontalAlignment="Center" />
             </StackPanel>
         </Border>
 

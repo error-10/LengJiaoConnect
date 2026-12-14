@@ -31,7 +31,7 @@ public partial class MainWindow
     private static string SafeSerial(string serial) =>
         string.IsNullOrWhiteSpace(serial) ? "default" : new string(serial.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
 
-    /// <summary>先读本地缓存，界面立刻有东西；随后后台同步会覆盖。</summary>
+    /// <summary>优先加载本地缓存以避免首屏空白，后台同步完成后自动覆盖。</summary>
     public async Task LoadAppsCacheAsync(int epoch)
     {
         var serial = _serial;
@@ -234,7 +234,7 @@ public partial class MainWindow
 
     private async void BtnRefreshApps_Click(object? sender, RoutedEventArgs e)
     {
-        if (_helper is not { IsConnected: true }) { Toast("高级互联没连上，先在设置里装助手", true); return; }
+        if (_helper is not { IsConnected: true }) { Toast("高级互联未连接，请先在设置页安装并连接助手", true); return; }
         await RequestAppsAsync();
         Toast("正在同步应用列表…");
     }
@@ -253,7 +253,7 @@ public partial class MainWindow
 
     private async Task LaunchAppAsync(AppInfo app)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         try
         {
             var r = await Adb.ShellAsync(_serial, $"monkey -p {Adb.Quote(app.PackageName)} -c android.intent.category.LAUNCHER 1", 15000);
@@ -269,15 +269,15 @@ public partial class MainWindow
             SaveLaunchCounts();
             RebuildRecent();
 
-            // 点应用 = 手机上打开 + 电脑这边直接投出来
+            // 点击应用图标时启动手机端应用并拉起投屏
             if (!_scrcpy.IsRunning(_serial))
             {
                 var casted = await _scrcpy.StartAsync(_serial, _settings);
-                Toast(casted ? $"已打开 {app.DisplayName}，正在投屏" : $"已打开 {app.DisplayName}，投屏没起来", !casted, casted);
+                Toast(casted ? $"已启动 {app.DisplayName}，正在投屏" : $"已启动 {app.DisplayName}，但投屏启动失败", !casted, casted);
             }
             else
             {
-                Toast("已在手机上打开 " + app.DisplayName, success: true);
+                Toast("已在手机端启动 " + app.DisplayName, success: true);
             }
         }
         catch (Exception ex)
@@ -348,13 +348,13 @@ public partial class MainWindow
 
     private async Task InstallApkAsync(string apkPath)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
 
         Busy("正在安装 " + Path.GetFileName(apkPath) + "…", true);
         try
         {
             var r = await Adb.InstallApkAsync(_serial, apkPath, allowDowngrade: true);
-            Toast(r.Success ? "装好了：" + Path.GetFileName(apkPath) : "安装失败：" + r.Message, !r.Success, r.Success);
+            Toast(r.Success ? "安装完成：" + Path.GetFileName(apkPath) : "安装失败：" + r.Message, !r.Success, r.Success);
             if (r.Success && _helper is { IsConnected: true }) await RequestAppsAsync();
         }
         finally { Busy("", false); }

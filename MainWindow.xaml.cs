@@ -117,7 +117,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         }
 
         TxtPageSub.Text = "设备、投屏与高级互联";
-        TxtDropHint.Text = "会传到 " + CurrentRemotePath;
+        TxtDropHint.Text = "文件将上传至 " + CurrentRemotePath;
     }
 
     // ───────────────────────── 生命周期 ─────────────────────────
@@ -152,7 +152,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         };
         _mediaTimer.Start();
 
-        // 定期刷新设备状态（WiFi 信号/SSID、蓝牙、充电态等）；若外部新装了助手也自动接上
+        // 定期刷新设备状态（Wi-Fi 信号/SSID、蓝牙、充电状态等），若检测到外部安装了助手则自动建立连接
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _statusTimer.Tick += async (_, _) =>
         {
@@ -694,7 +694,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         TxtSideHint.Text = online ? (d!.IsWireless ? "无线调试" : "USB 连接") : "USB 或无线调试";
         TxtDevName.Text = d?.DisplayName ?? "未连接设备";
         TxtDevSerial.Text = d?.Serial ?? "插入 USB 或连接无线调试";
-        TxtDevState.Text = online ? (d!.IsWireless ? "WiFi 连接" : "USB 连接") : (d?.StateText ?? "离线");
+        TxtDevState.Text = online ? (d!.IsWireless ? "Wi-Fi 连接" : "USB 连接") : (d?.StateText ?? "离线");
 
         // 仅在概览页更新副标题，绝不覆盖文件/应用/短信/设置页的副标题
         if (_currentPageTag == "home")
@@ -821,7 +821,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         var isWireless = _device?.IsWireless == true;
         if (!await ConfirmAsync("断开连接", "确定要断开 " + serial + " 吗？", "断开", "取消")) return;
 
-        // 停止正在运行的投屏并抑制自动重连，确保“断开”真正生效
+        // 停止运行中的投屏并抑制自动重连，确保断开操作生效
         _scrcpy.Stop(serial);
         _suppressAutoReconnect = true;
         if (!isWireless) _suppressedSerial = serial;
@@ -872,7 +872,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
     private async void BtnCast_Click(object? sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         BtnCast.IsEnabled = false;
         try
         {
@@ -1103,7 +1103,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         e.DragEffects = DragDropEffects.Copy;
         DropOverlay.IsVisible = true;
         var apkOnly = files.All(f => f.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase));
-        TxtDropHint.Text = apkOnly ? "松手安装 APK" : "松手上传到 " + CurrentRemotePath;
+        TxtDropHint.Text = apkOnly ? "松开鼠标以安装 APK" : "松开鼠标上传至 " + CurrentRemotePath;
     }
 
     private void OnDragLeave(object? sender, DragEventArgs e) => DropOverlay.IsVisible = false;
@@ -1111,7 +1111,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         DropOverlay.IsVisible = false;
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         var items = e.DataTransfer?.TryGetFiles()?.ToList();
         if (items == null || items.Count == 0) return;
 

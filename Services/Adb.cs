@@ -14,10 +14,10 @@ public sealed record AdbResult(int ExitCode, string StdOut, string StdErr, bool 
 }
 
 /// <summary>
-/// adb 进程封装。要点：
-/// 1) 一律用 ArgumentList 传参，不再手拼引号（中文/空格路径不会再被截断）；
-/// 2) 每条命令都有超时（含 stdout/stderr 管道读取），卡死就杀进程树，绝不永久阻塞线程；
-/// 3) 输出按 UTF-8 解码，中文文件名不再乱码。
+/// adb 进程封装：
+/// 1) 统一使用 ArgumentList 传参，避免手工拼接引号导致中文或空格路径截断；
+/// 2) 为命令与 stdout/stderr 读取设置超时，超时后终止进程树防止线程阻塞；
+/// 3) 输出统一按 UTF-8 解码，避免中文文件名乱码。
 /// </summary>
 public static class Adb
 {
@@ -160,7 +160,7 @@ public static class Adb
 
     // ---------- 文件 ----------
 
-    /// <summary>把任意字符串安全地塞进设备 sh 的单引号里。</summary>
+    /// <summary>将字符串转义为设备 sh 可安全解析的单引号参数。</summary>
     public static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 
     public static Task<AdbResult> PushAsync(string serial, string localPath, string remoteFullPath,

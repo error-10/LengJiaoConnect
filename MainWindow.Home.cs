@@ -32,14 +32,14 @@ public partial class MainWindow
     private async void MenuReboot_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string cmd }) return;
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
 
         var (title, body) = cmd switch
         {
-            "reboot" => ("重启系统", "手机会立刻重启，期间会与电脑断开。"),
+            "reboot" => ("重启系统", "手机将立即重启，期间连接会中断。"),
             "reboot bootloader" => ("重启到 Bootloader", "进入 Fastboot 模式后需要手动退出，普通用户不建议使用。"),
             "reboot recovery" => ("重启到 Recovery", "进入恢复模式后无法正常使用手机，需要手动重启。"),
-            _ => ("重启到 EDL 模式", "EDL 是高通底层刷机模式，非高通机型会直接失败；进错模式可能导致手机无法开机，风险自负。")
+            _ => ("重启到 EDL 模式", "EDL 为高通底层刷机模式，非高通机型将无法进入；误操作可能导致设备无法正常开机，请谨慎操作。")
         };
         if (!await ConfirmAsync(title, body, "继续", "取消")) return;
 

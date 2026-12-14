@@ -71,8 +71,8 @@ public partial class MainWindow
             ScrollPopoverDevices.IsVisible = list.Count > 0;
             TxtPopoverEmpty.IsVisible = list.Count == 0;
             TxtPopoverHint.Text = list.Count == 0
-                ? "没有找到设备，插上 USB 或输入 IP 连接"
-                : $"共 {list.Count} 台，点一下切换";
+                ? "未发现设备，请连接 USB 或输入 IP 地址"
+                : $"共 {list.Count} 台设备，点击切换";
             UpdateReconnectLastChip();
 
             // 无论当前是否已连 USB，都异步扫描局域网 mDNS 无线调试设备，方便随时切无线
@@ -94,7 +94,7 @@ public partial class MainWindow
                 var first = connectable[0];
                 TxtPopoverIp.Text = first.Host;
                 TxtPopoverPort.Text = first.Port.ToString();
-                TxtPopoverHint.Text = $"发现无线调试设备 {first.Address}，点一下直连";
+                TxtPopoverHint.Text = $"发现无线调试设备 {first.Address}，点击直连";
             }
         }
         catch (Exception ex)
@@ -155,12 +155,12 @@ public partial class MainWindow
 
         if (ip.Length == 0)
         {
-            TxtPopoverStatus.Text = "先填手机 IP";
+            TxtPopoverStatus.Text = "请先输入手机 IP";
             TxtPopoverIp.Focus();
             return;
         }
 
-        // 支持直接把 ip:port 整串粘进 IP 框
+        // 支持在 IP 输入框直接粘贴 ip:port
         if (port.Length == 0 && ip.Contains(':'))
         {
             var idx = ip.LastIndexOf(':');
@@ -172,7 +172,7 @@ public partial class MainWindow
 
         if (port.Length == 0)
         {
-            TxtPopoverStatus.Text = "端口不能空。无线调试页显示的是「IP:端口」，把端口抄过来（老式 adb tcpip 才是 5555）。";
+            TxtPopoverStatus.Text = "端口不能为空，请填写手机「无线调试」页面显示的端口（传统 adb tcpip 模式为 5555）";
             TxtPopoverPort.Focus();
             return;
         }
@@ -233,14 +233,14 @@ public partial class MainWindow
         if (ip.Length == 0) ip = await GetDeviceWlanIpAsync();
         if (ip.Length > 0 && string.IsNullOrWhiteSpace(TxtPopoverPairIp.Text)) TxtPopoverPairIp.Text = ip;
 
-        // 手机的配对弹窗开着时，mDNS 会广播 _adb-tls-pairing，能把端口直接填上
+        // 手机端配对弹窗开启时，mDNS 会广播 _adb-tls-pairing，可自动预填地址与端口
         var endpoints = await DiscoverEndpointsAsync();
         var pairing = endpoints.FirstOrDefault(x => x.Type.Contains("_adb-tls-pairing", StringComparison.OrdinalIgnoreCase));
         if (pairing is null) return;
 
         TxtPopoverPairIp.Text = pairing.Host;
         TxtPopoverPairPort.Text = pairing.Port.ToString();
-        TxtPopoverPairStatus.Text = "已自动填好配对地址，输入手机上的 6 位码即可。";
+        TxtPopoverPairStatus.Text = "已自动填入配对地址，请输入手机端显示的 6 位配对码";
     }
 
     private async void BtnPopoverPairGo_Click(object? sender, RoutedEventArgs e)
@@ -251,7 +251,7 @@ public partial class MainWindow
 
         if (ip.Length == 0 || port.Length == 0 || code.Length == 0)
         {
-            TxtPopoverPairStatus.Text = "IP、配对端口、配对码都要填。";
+            TxtPopoverPairStatus.Text = "请完整填写 IP、配对端口与配对码";
             return;
         }
 
@@ -290,7 +290,7 @@ public partial class MainWindow
             return false;
         }
 
-        status("配对成功，正在找连接端口…");
+        status("配对成功，正在探测连接端口…");
 
         var connectPort = await DiscoverConnectPortAsync(ip);
         if (connectPort is null)
@@ -298,7 +298,7 @@ public partial class MainWindow
             TxtPopoverIp.Text = ip;
             TxtPopoverPort.Text = "";
             TxtPopoverPort.Focus();
-            status("已配对成功。打开手机的「无线调试」页，把上方「IP 地址和端口」中的端口填到「无线连接」里再点连接（配对端口与连接端口不同）。");
+            status("配对成功。请打开手机「无线调试」页面，将上方「IP 地址和端口」中的端口填入「无线连接」后点击连接（配对端口与连接端口不同）");
             return false;
         }
 
@@ -326,7 +326,7 @@ public partial class MainWindow
             if (attempt < 2) await Task.Delay(1200);
         }
 
-        status($"已配对成功，但连接 {endpoint} 没成功。请核对手机「无线调试」页上的端口后再点连接。");
+        status($"配对成功，但连接 {endpoint} 失败，请核对手机「无线调试」页面的端口后重试");
         return false;
     }
 
@@ -341,20 +341,20 @@ public partial class MainWindow
             text.Contains("Incorrect", StringComparison.OrdinalIgnoreCase) ||
             text.Contains("failed to authenticate", StringComparison.OrdinalIgnoreCase))
         {
-            return "配对码不对。用手机上此刻显示的 6 位数字，配对窗口关掉就失效了。";
+            return "配对码无效，请输入手机当前显示的 6 位数字（关闭配对窗口后配对码会失效）";
         }
 
         if (text.Contains("Connection refused", StringComparison.OrdinalIgnoreCase) ||
             text.Contains("failed to connect", StringComparison.OrdinalIgnoreCase) ||
             text.Contains("No route", StringComparison.OrdinalIgnoreCase))
         {
-            return "连不上配对端口：确认手机和电脑在同一 WiFi，且「使用配对码配对设备」窗口还开着。";
+            return "无法连接配对端口，请确认手机与电脑处于同一 Wi-Fi，且「使用配对码配对设备」窗口保持开启";
         }
 
         if (text.Contains("timed out", StringComparison.OrdinalIgnoreCase) ||
             text.Contains("protocol fault", StringComparison.OrdinalIgnoreCase))
         {
-            return "配对超时，重新打开一次配对窗口再试。";
+            return "配对超时，请重新打开手机配对窗口后重试";
         }
 
         return "配对失败：" + text;

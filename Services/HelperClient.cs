@@ -75,7 +75,7 @@ public sealed class HelperClient : IDisposable
                 .ConfigureAwait(false);
             forwarded = forward.Ok;
             if (!forwarded)
-                Log.Warn("Helper", "adb forward 失败: " + forward.Best);
+                Log.Warn("Helper", "adb forward 失败：" + forward.Best);
         }
         finally
         {
@@ -142,7 +142,7 @@ public sealed class HelperClient : IDisposable
                 try { reader?.Dispose(); } catch { }
                 try { writer?.Dispose(); } catch { }
                 try { tcp?.Dispose(); } catch { }
-                Log.Warn("Helper", $"连接尝试 {attempt + 1}/3 失败: {ex.Message}");
+                Log.Warn("Helper", $"连接尝试 {attempt + 1}/3 失败：{ex.Message}");
                 if (attempt < 2) await Task.Delay(350, ct).ConfigureAwait(false);
             }
         }
@@ -240,7 +240,7 @@ public sealed class HelperClient : IDisposable
         }
         catch (Exception ex)
         {
-            Log.Warn("Helper.Dispatch", "无法解析消息: " + line[..Math.Min(120, line.Length)] + " / " + ex.Message);
+            Log.Warn("Helper.Dispatch", "无法解析消息：" + line[..Math.Min(120, line.Length)] + " / " + ex.Message);
         }
     }
 
@@ -296,7 +296,7 @@ public sealed class HelperClient : IDisposable
         if (_disposed) return;
         if (Interlocked.Exchange(ref _disconnectedRaised, 1) == 1) return;
         DisposeTransport();
-        Log.Warn("Helper", "连接已断开: " + Serial);
+        Log.Warn("Helper", "连接已断开：" + Serial);
         Disconnected?.Invoke(this, EventArgs.Empty);
     }
 

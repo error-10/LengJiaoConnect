@@ -65,7 +65,7 @@ public partial class MainWindow
 
         TxtSmsCount.Text = _sms.Count + " 条";
 
-        // 刷新后尽量保持正在阅读的那条短信，不突然关掉详情页
+        // 刷新后保留当前阅读的短信选中状态，避免关闭详情页
         if (prev != null)
         {
             var match = _sms.FirstOrDefault(s => s.Date == prev.Date && s.Address == prev.Address && s.Body == prev.Body);
@@ -78,7 +78,7 @@ public partial class MainWindow
 
     private async void BtnRefreshSms_Click(object? sender, RoutedEventArgs e)
     {
-        if (_helper is not { IsConnected: true }) { Toast("高级互联没连上，先在设置里装助手", true); return; }
+        if (_helper is not { IsConnected: true }) { Toast("高级互联未连接，请先在设置页安装并连接助手", true); return; }
         await RequestSmsAsync(clearExisting: true);
         Toast("正在同步短信…");
     }

@@ -22,7 +22,7 @@ public sealed class ScrcpyService : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    /// <summary>把 scrcpy 窗口的输入法切到 US 布局，避免中文输入法截走按键（仅作用于 scrcpy 进程窗口）。</summary>
+    /// <summary>将 scrcpy 窗口切换至美式键盘（US）布局，避免中文输入法拦截按键（仅作用于 scrcpy 窗口）。</summary>
     private static void ApplyUsKeyboard(Process process)
     {
         try
@@ -228,14 +228,14 @@ public sealed class ScrcpyService : IDisposable
             catch { }
         }
 
-        // 窗口超时未出现：清理僵尸进程并返回 false，避免上层误判“投屏成功”。
+        // 窗口超时未出现：清理残留进程并返回 false，避免上层误判为投屏成功。
         lock (_gate)
         {
             if (_running.TryGetValue(serial, out var cur) && ReferenceEquals(cur, process))
                 _running.Remove(serial);
         }
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
-        StatusChanged?.Invoke(serial, "投屏窗口没有出现（设备可能未授权投屏）", true);
+        StatusChanged?.Invoke(serial, "投屏窗口未响应（请检查设备是否已授权投屏）", true);
         return false;
     }
 

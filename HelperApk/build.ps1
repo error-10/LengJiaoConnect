@@ -13,7 +13,7 @@ if (-not (Test-Path $sdk)) { throw "找不到 Android SDK：$sdk" }
 $buildTools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory |
     Sort-Object { try { [version]$_.Name } catch { [version]'0.0.0' } } -Descending |
     Select-Object -First 1
-if (-not $buildTools) { throw "build-tools 目录是空的：$sdk\build-tools" }
+if (-not $buildTools) { throw "build-tools 目录为空：$sdk\build-tools" }
 
 $aapt      = Join-Path $buildTools.FullName 'aapt.exe'
 $d8        = Join-Path $buildTools.FullName 'd8.bat'
@@ -28,7 +28,7 @@ if (-not (Test-Path $androidJar)) {
     $androidJar = Join-Path $platform.FullName 'android.jar'
 }
 
-# ---------- JDK：PATH 里的 java 可能是 JRE 8，d8 会炸，这里强制指到 JDK ----------
+# ---------- JDK：PATH 中的 java 可能为 JRE 8，d8 运行需要完整 JDK ----------
 $jdk = $env:JAVA_HOME
 if (-not $jdk -or -not (Test-Path (Join-Path $jdk 'bin\javac.exe'))) {
     $candidates = @()
@@ -73,7 +73,7 @@ $classFiles = @(Get-ChildItem $classes -Recurse -Filter *.class | ForEach-Object
 & $d8 --lib $androidJar --min-api 24 --output $dexDir @classFiles
 if ($LASTEXITCODE -ne 0) { throw "d8 失败" }
 
-# aapt add 的路径要相对，切到 dex 目录再塞进去
+# aapt add 需要相对路径，切换至 dex 目录后打包
 Push-Location $dexDir
 try {
     & $aapt add $unsigned 'classes.dex'

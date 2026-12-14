@@ -21,10 +21,10 @@ public sealed class AppSettings
     public bool ShowHiddenFiles { get; set; }
     public bool UseRoot { get; set; }
 
-    /// <summary>上一次连接的设备，保存成 ip:port，无线调试的随机端口也能记住。</summary>
+    /// <summary>上次连接的无线设备地址（ip:port），用于记录随机无线调试端口。</summary>
     public string LastEndpoint { get; set; } = "";
 
-    /// <summary>上次弹过更新提示的版本号，避免每次启动都弹同一个版本。</summary>
+    /// <summary>已忽略启动提示的版本号，避免对同一版本重复弹窗。</summary>
     public string LastUpdatePrompt { get; set; } = "";
 }
 

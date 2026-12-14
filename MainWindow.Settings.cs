@@ -29,7 +29,7 @@ public partial class MainWindow
     private const string VersionUrl = "https://biu.miqwq.com/index.html";
     private const string ExpectedPoem = "北冥有鱼，其名为鲲，鲲之大，一锅炖不下";
 
-    // 单一真相来源：直接读 .csproj 的 <Version>
+    // 直接读取 .csproj 的 <Version>
     private static readonly string CurrentVersion = ResolveCurrentVersion();
 
     private static string ResolveCurrentVersion()
@@ -209,7 +209,7 @@ public partial class MainWindow
             var installed = await Adb.IsInstalledAsync(_serial, "com.lengjiao.helper");
             if (!installed)
             {
-                TxtHelperStatus.Text = "助手未安装，点下面按钮安装。";
+                TxtHelperStatus.Text = "助手未安装，可点击下方按钮安装";
                 UpdatePhoneUpdateHint("");
                 _helperInstalled = false;
                 UpdateHomeHelper();
@@ -244,7 +244,7 @@ public partial class MainWindow
         catch { return ""; }
     }
 
-    /// <summary>手机助手版本对照：装的比包旧就亮出“更新助手”。</summary>
+    /// <summary>手机助手版本比对：已安装版本低于内置包时显示「更新助手」。</summary>
     private void UpdatePhoneUpdateHint(string installedVer)
     {
         var apkVer = ReadApkVersionName();
@@ -276,7 +276,7 @@ public partial class MainWindow
 
     private async void BtnInstallHelper_Click(object? sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         await InstallHelperAsync(interactive: true);
     }
 
@@ -296,10 +296,10 @@ public partial class MainWindow
             }
 
             var install = await ConfirmAsync(
-                "安装互联助手？",
-                "剪贴板同步、通知转发、短信读取和应用列表，都靠手机上的这个小助手（约 200KB，装一次就行）。\n\n装好后它会用到两项权限：读取短信、通知使用权。",
+                "安装手机助手",
+                "剪贴板同步、通知转发、短信读取与应用列表同步依赖手机端辅助应用（约 160 KB，仅需安装一次）。\n\n安装后需授予「读取短信」与「通知使用权」两项权限。",
                 "安装",
-                "以后再说");
+                "暂不安装");
 
             if (install) await InstallHelperAsync(interactive: true);
         }
@@ -311,7 +311,7 @@ public partial class MainWindow
 
     private async Task<bool> InstallHelperAsync(bool interactive)
     {
-        if (string.IsNullOrEmpty(_serial)) { if (interactive) Toast("先连接设备", true); return false; }
+        if (string.IsNullOrEmpty(_serial)) { if (interactive) Toast("请先连接设备", true); return false; }
         if (!File.Exists(HelperApkPath)) { if (interactive) Toast("找不到助手 APK：" + HelperApkPath, true); return false; }
 
         BtnInstallHelper.IsEnabled = false;
@@ -350,7 +350,7 @@ public partial class MainWindow
             }
             else if (interactive)
             {
-                Toast("助手已安装，但还没连上——请确认通知使用权已开启。", true);
+                Toast("助手已安装但暂未连接，请确认已开启通知使用权", true);
             }
 
             await EnsureHelperPermissionsAsync(interactive);
@@ -381,10 +381,10 @@ public partial class MainWindow
             if (!notifOk)
             {
                 var open = await ConfirmAsync(
-                    "通知使用权还没开",
-                    "在手机的「通知使用权」里勾选「棱角互联助手」，剪贴板和通知才会同步。要我现在把那个设置页打开吗？",
+                    "未开启通知使用权",
+                    "需在手机的「通知使用权」中勾选「棱角互联助手」，以启用剪贴板与通知同步。是否立即在手机端打开该设置页？",
                     "打开设置",
-                    "稍后我自己弄");
+                    "稍后手动设置");
 
                 if (open)
                 {
@@ -392,17 +392,17 @@ public partial class MainWindow
                     notifOk = await WaitForPermissionAsync(ProbeNotificationPermissionAsync, 90);
                     _helperNotif = notifOk;
                     UpdateHomeHelper();
-                    Toast(notifOk ? "通知使用权已开" : "还没检测到授权，稍后可在设置页重试", !notifOk, notifOk);
+                    Toast(notifOk ? "通知使用权已授权" : "尚未检测到授权，稍后可在设置页重试", !notifOk, notifOk);
                 }
             }
 
             if (!smsOk)
             {
                 var open = await ConfirmAsync(
-                    "短信权限还没开",
-                    "读取短信要单独给「棱角互联助手」开权限。要我现在打开它的应用详情页吗？",
+                    "未开启短信权限",
+                    "读取短信需单独授予「棱角互联助手」短信权限。是否立即在手机端打开应用详情页？",
                     "打开设置",
-                    "稍后我自己弄");
+                    "稍后手动设置");
 
                 if (open)
                 {
@@ -410,7 +410,7 @@ public partial class MainWindow
                     smsOk = await WaitForPermissionAsync(ProbeSmsPermissionAsync, 90);
                     _helperSms = smsOk;
                     UpdateHomeHelper();
-                    Toast(smsOk ? "短信权限已开" : "还没检测到授权，稍后可在设置页重试", !smsOk, smsOk);
+                    Toast(smsOk ? "短信权限已授权" : "尚未检测到授权，稍后可在设置页重试", !smsOk, smsOk);
                 }
             }
         }
@@ -469,18 +469,18 @@ public partial class MainWindow
         }
         else if (!_helperInstalled)
         {
-            text = "高级互联 · 未安装，点这里安装";
+            text = "高级互联 · 未安装，点击安装";
             brush = BrushWarn;
         }
         else if (_helper?.IsConnected != true)
         {
-            text = "高级互联 · 未连接，点这里重试";
+            text = "高级互联 · 未连接，点击重试";
             brush = BrushWarn;
         }
         else if (!_helperSms || !_helperNotif)
         {
             var missing = !_helperSms && !_helperNotif ? "短信、通知权限" : (!_helperSms ? "短信权限" : "通知权限");
-            text = $"高级互联 · 已连接 · 缺{missing}，点这里授权";
+            text = $"高级互联 · 已连接 · 缺少{missing}，点击授权";
             brush = BrushWarn;
         }
         else
@@ -497,7 +497,7 @@ public partial class MainWindow
     {
         if (string.IsNullOrEmpty(_serial))
         {
-            Toast("先连接设备", true);
+            Toast("请先连接设备", true);
             return;
         }
 
@@ -530,7 +530,7 @@ public partial class MainWindow
             catch (Exception ex) { Log.Warn("助手重连失败：" + ex.Message); }
             Busy("", false);
             await RefreshHelperStatusAsync();
-            Toast(ok ? "助手已重新连上" : "助手没连上：确认手机上的通知使用权还开着", !ok, ok);
+            Toast(ok ? "助手已重新连接" : "助手连接失败，请确认手机端通知使用权处于开启状态", !ok, ok);
             return;
         }
 
@@ -540,13 +540,13 @@ public partial class MainWindow
             return;
         }
 
-        Toast("高级互联正常：剪贴板、通知、短信都在同步", success: true);
+        Toast("高级互联运行正常，剪贴板、通知与短信已开启同步", success: true);
     }
 
     private async void BtnRevokeHelper_Click(object? sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
-        if (!await ConfirmAsync("停用助手", "会卸载手机上的 com.lengjiao.helper，剪贴板/通知/短信/应用同步都会停。", "卸载", "取消")) return;
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
+        if (!await ConfirmAsync("停用助手", "将从手机卸载「棱角互联助手」，剪贴板、通知、短信与应用列表同步将随之停止。", "卸载", "取消")) return;
 
         Busy("正在卸载…", true);
         try
@@ -622,7 +622,7 @@ public partial class MainWindow
             var page = await FetchUpdatePageAsync();
             if (page is null)
             {
-                TxtUpdateStatus.Text = "拿到的是缓存页面，已跳过本次检查（请稍后重试）。";
+                TxtUpdateStatus.Text = "返回内容为缓存页面，已跳过本次检查，请稍后重试";
                 SetUpdateBadge("缓存跳过", "#24FFD166", "#FFD166", false);
                 return null;
             }
@@ -632,7 +632,7 @@ public partial class MainWindow
             Log.Info($"更新检查：服务器时间 {serverLocal:yyyy-MM-dd HH:mm:ss}，本地时间 {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}，偏差 {skew.TotalSeconds:F0}s，X-Cache={page.CacheState}");
             if (skew > TimeSpan.FromMinutes(30))
             {
-                TxtUpdateStatus.Text = $"服务器时间对不上（差 {skew.TotalMinutes:F0} 分钟），可能是缓存页或服务器异常，已跳过。";
+                TxtUpdateStatus.Text = $"服务器时间偏差过大（相差 {skew.TotalMinutes:F0} 分钟），可能为缓存页或服务端异常，已跳过本次检查";
                 SetUpdateBadge("时间异常", "#24FFD166", "#FFD166", false);
                 return null;
             }
@@ -642,7 +642,7 @@ public partial class MainWindow
             var poem = Regex.Match(html, @"<div id=""poem"">\s*(?<p>[^<]+)\s*</div>");
             if (!poem.Success || !poem.Groups["p"].Value.Contains(ExpectedPoem))
             {
-                TxtUpdateStatus.Text = "校验失败：校验语不对，返回内容可能被篡改，已停止更新检查。";
+                TxtUpdateStatus.Text = "校验失败：页面校验语不匹配，返回内容可能异常，已中止更新检查";
                 SetUpdateBadge("校验失败", "#2AFF6B6B", "#FFB4AB", false);
                 return null;
             }
@@ -650,7 +650,7 @@ public partial class MainWindow
             var version = Regex.Match(html, @"<div id=""version"">\s*(?<v>[^<]+)\s*</div>");
             if (!version.Success)
             {
-                if (!silent) TxtUpdateStatus.Text = "没有解析到版本号。";
+                if (!silent) TxtUpdateStatus.Text = "未能解析到版本号";
                 SetUpdateBadge("解析失败", "#24FFD166", "#FFD166", false);
                 return null;
             }
@@ -658,7 +658,7 @@ public partial class MainWindow
             var remote = version.Groups["v"].Value.Trim();
             if (!Regex.IsMatch(remote, @"^\d+\.\d+(\.\d+)?$"))
             {
-                TxtUpdateStatus.Text = $"版本号格式异常（{remote}），已停止更新检查。";
+                TxtUpdateStatus.Text = $"版本号格式异常（{remote}），已中止更新检查";
                 SetUpdateBadge("格式异常", "#2AFF6B6B", "#FFB4AB", false);
                 return null;
             }
@@ -784,24 +784,24 @@ public partial class MainWindow
     private void ShowKeyboardHelp_Click(object? sender, RoutedEventArgs e)
     {
         ShowInfo("键盘帮助",
-            "为什么投屏里打字没反应？\n\n" +
-            "Windows 的中文输入法会先把字母截走去组词，投屏引擎根本收不到按键，这跟注入方式无关。\n\n" +
-            "正确姿势：\n" +
-            "1. 打字前按 Shift 或切到 ENG，让电脑处于英文输入状态；\n" +
-            "2. 想打中文，就在手机端用手机自己的输入法；\n" +
-            "3. 部分国产 ROM 会拦截 SDK 注入的按键，这时在首页打开「UHID 键盘」——投屏引擎会向手机伪装成一把真实插入的物理键盘，绕过检测。\n\n" +
-            "投屏窗口弹出时会自动切换为 US 键盘布局，不会影响电脑其他窗口的输入法。");
+            "为什么投屏窗口中无法输入？\n\n" +
+            "Windows 中文输入法会优先拦截字母按键用于组词，导致投屏引擎无法接收输入。\n\n" +
+            "使用方法：\n" +
+            "1. 输入前按 Shift 或切换至 ENG，保持电脑处于英文输入状态；\n" +
+            "2. 如需输入中文，请使用手机端输入法；\n" +
+            "3. 部分国产系统会拦截软件模拟按键，可在概览页开启「UHID 键盘」，以物理键盘模式输入。\n\n" +
+            "投屏窗口启动时会自动切换为美式键盘（US）布局，不影响电脑其他窗口的输入法。");
     }
 
     private void ShowTutorial_Click(object? sender, RoutedEventArgs e)
     {
         ShowInfo("新手教程",
-            "第一次用，按这个顺序来：\n\n" +
-            "1. 手机：设置 → 关于手机 → 连点版本号进入开发者选项，打开「USB 调试」；\n" +
-            "2. 数据线连电脑，手机上弹出「允许 USB 调试」时勾选「始终允许」；\n" +
-            "3. 无线连接：手机打开「无线调试」→「使用配对码配对设备」，点电脑顶栏的设备胶囊，在浮层里填 IP、配对端口和 6 位配对码；\n" +
-            "4. 首次连接会提示安装手机助手（约 200KB）。装完后按提示授予「通知使用权」和「读取短信」，不授权也能用投屏和文件；\n" +
-            "5. 首页点「开始投屏」；在应用页点任意图标，会自动启动该应用并拉起投屏窗口。\n\n" +
+            "首次使用步骤：\n\n" +
+            "1. 手机端：打开「设置 → 关于手机」，连续点击版本号开启开发者选项，启用「USB 调试」；\n" +
+            "2. 通过数据线连接电脑，手机弹出「允许 USB 调试」时勾选「始终允许」；\n" +
+            "3. 无线连接：在手机端打开「无线调试 → 使用配对码配对设备」，点击顶栏设备胶囊并展开「无线配对」，填入 IP、配对端口与 6 位配对码；\n" +
+            "4. 首次连接将提示安装手机助手（约 160 KB），按引导授予「通知使用权」与「读取短信」权限；不授权仍可正常使用投屏与文件管理；\n" +
+            "5. 在概览页点击「开始投屏」，或在应用页点击任意图标即可启动应用并同步投屏。\n\n" +
             "文件页支持拖拽上传、面包屑导航、快捷键（F5 刷新 / Backspace 上级 / F2 重命名 / Delete 删除）以及 Root 文件中转。");
     }
 

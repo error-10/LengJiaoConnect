@@ -168,7 +168,7 @@ public partial class MainWindow
 
             _currentPath = dirPath;
             TxtPath.Text = dirPath;
-            TxtDropHint.Text = "会传到 " + dirPath;
+            TxtDropHint.Text = "文件将上传至 " + dirPath;
             RebuildBreadcrumbs(dirPath);
             PanelFilesEmpty.IsVisible = items.Count == 0;
             TxtFileStatus.Text = items.Count + " 项";
@@ -250,7 +250,7 @@ public partial class MainWindow
         var r = await Adb.PushAsync(_serial, local, remote);
         if (r.Ok || !_settings.UseRoot) return r;
 
-        // Root 模式下，非 /sdcard 路径 adb push 会被拒；借 /data/local/tmp 中转并用 su 移入目标路径
+        // Root 模式下，非 /sdcard 路径直接 adb push 会受权限限制，改经 /data/local/tmp 中转并用 su 复制到目标路径
         var tmp = "/data/local/tmp/ljc_up_" + Guid.NewGuid().ToString("N");
         try
         {
@@ -284,7 +284,7 @@ public partial class MainWindow
 
     private async Task UploadFilesAsync(IReadOnlyList<string> localPaths)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
 
         GoPage("files");
         Busy($"正在上传 0/{localPaths.Count}…", true);
@@ -316,9 +316,9 @@ public partial class MainWindow
 
     private async Task DownloadSelectedAsync()
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         var selected = ListFiles.SelectedItems?.Cast<AndroidFile>().Where(f => !f.IsDirectory).ToList() ?? new();
-        if (selected.Count == 0) { Toast("先选中要下载的文件"); return; }
+        if (selected.Count == 0) { Toast("请先选择要下载的文件"); return; }
 
         if (selected.Count == 1)
         {
@@ -375,10 +375,10 @@ public partial class MainWindow
 
     private async void BtnNewFolder_Click(object? sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         var name = await PromptAsync("新建文件夹", "名称", "");
         if (string.IsNullOrWhiteSpace(name)) return;
-        if (name.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0) { Toast("名称里不能有斜杠", true); return; }
+        if (name.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0) { Toast("名称不能包含斜杠或空字符", true); return; }
 
         var r = await RunFileShellAsync(_serial, $"mkdir -p {Adb.Quote(JoinRemote(_currentPath, name))}");
         if (!r.Ok) Toast("创建失败：" + r.Best, true);
@@ -388,14 +388,14 @@ public partial class MainWindow
 
     private async void BtnRename_Click(object? sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         var selected = ListFiles.SelectedItems?.Cast<AndroidFile>().ToList() ?? new();
-        if (selected.Count != 1) { Toast("一次只能重命名一个"); return; }
+        if (selected.Count != 1) { Toast("每次仅支持重命名单个项目"); return; }
 
         var file = selected[0];
         var name = await PromptAsync("重命名", "新名称", file.Name);
         if (string.IsNullOrWhiteSpace(name) || name == file.Name) return;
-        if (name.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0) { Toast("名称里不能有斜杠", true); return; }
+        if (name.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0) { Toast("名称不能包含斜杠或空字符", true); return; }
 
         var r = await RunFileShellAsync(_serial, $"mv {Adb.Quote(file.Path)} {Adb.Quote(JoinRemote(_currentPath, name))}");
         if (!r.Ok) Toast("重命名失败：" + r.Best, true);
@@ -405,10 +405,10 @@ public partial class MainWindow
 
     private async void BtnDelete_Click(object? sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_serial)) { Toast("先连接设备", true); return; }
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
         var selected = ListFiles.SelectedItems?.Cast<AndroidFile>().ToList() ?? new();
-        if (selected.Count == 0) { Toast("先选中要删除的项"); return; }
-        if (!await ConfirmAsync("删除", $"确定删除选中的 {selected.Count} 项？删了就找不回来了。", "删除", "取消")) return;
+        if (selected.Count == 0) { Toast("请先选择要删除的项目"); return; }
+        if (!await ConfirmAsync("删除", $"确定删除选中的 {selected.Count} 项？此操作不可恢复。", "删除", "取消")) return;
 
         var failed = 0;
         foreach (var f in selected)
