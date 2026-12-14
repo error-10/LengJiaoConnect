@@ -63,16 +63,15 @@ public sealed class SmsItem
     public string TimeText => Date <= 0 ? "" : DateTimeOffset.FromUnixTimeMilliseconds(Date).LocalDateTime.ToString("MM-dd HH:mm");
     public string Snippet => Body.Replace('\r', ' ').Replace('\n', ' ') is var s && s.Length > 42 ? s[..42] + "…" : s;
 
-    public string VerificationCode
+    public static string ExtractVerificationCode(string? text)
     {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(Body)) return "";
-            var m = CodeHintRegex.Match(Body);
-            if (!m.Success) return "";
-            return m.Groups["code"].Success ? m.Groups["code"].Value : m.Groups["code2"].Value;
-        }
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var m = CodeHintRegex.Match(text);
+        if (!m.Success) return "";
+        return m.Groups["code"].Success ? m.Groups["code"].Value : m.Groups["code2"].Value;
     }
+
+    public string VerificationCode => ExtractVerificationCode(Body);
 
     public bool HasVerificationCode => VerificationCode.Length > 0;
 }
@@ -89,7 +88,10 @@ public sealed class AndroidFile
     public DateTime? Modified { get; init; }
     public bool IsDirectory { get; init; }
     public bool IsLink { get; init; }
+    public string Permissions { get; init; } = "";
+    public string LinkTarget { get; init; } = "";
     public bool IsRegularFile => !IsDirectory && !IsLink;
+    public bool IsApk => IsRegularFile && Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase);
     public string Glyph => IsDirectory ? "📁" : (IsLink ? "🔗" : "📄");
     public string SizeText => IsDirectory ? "文件夹" : (IsLink ? "链接" : FormatSize(Size));
     public string DateText => Modified?.ToString("yyyy-MM-dd HH:mm") ?? "";

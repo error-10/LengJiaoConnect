@@ -169,24 +169,15 @@ public partial class MainWindow
 
             TxtPerfCpu.Text = cpu.HasValue ? $"{cpu.Value:0}%" : "—";
             BarCpu.Value = cpu ?? 0;
-            BarCpu.Foreground = LoadColor(cpu ?? 0, PerfBrushCool);
 
             TxtPerfMem.Text = double.IsNaN(memPct) ? "—" : $"{memPct:0}%";
             BarMem.Value = double.IsNaN(memPct) ? 0 : memPct;
-            BarMem.Foreground = LoadColor(double.IsNaN(memPct) ? 0 : memPct, PerfBrushMem);
 
             TxtPerfDisk.Text = disk.HasValue ? $"{disk.Value:0}%" : "—";
             BarDisk.Value = disk ?? 0;
-            BarDisk.Foreground = LoadColor(disk ?? 0, PerfBrushWarn, warnAt: 75, hotAt: 90);
 
             TxtPerfTemp.Text = temp.HasValue ? $"{temp.Value:0.0}°C" : "—";
-            BarTemp.Value = temp ?? 0;
-            BarTemp.Foreground = temp switch
-            {
-                >= 42 => PerfBrushHot,
-                >= 37 => PerfBrushWarn,
-                _ => PerfBrushCool
-            };
+            BarTemp.Value = temp.HasValue ? Math.Clamp(temp.Value / 60.0 * 100.0, 0, 100) : 0;
 
             if (memTotal > 0)
                 ToolTip.SetTip(TxtPerfMem, $"{(memTotal - memAvail) / 1024.0 / 1024.0:0.0} GB / {memTotal / 1024.0 / 1024.0:0.0} GB 已用");

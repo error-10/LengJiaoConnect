@@ -34,15 +34,16 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
-    private static readonly IBrush BrushOnline = new SolidColorBrush(Color.Parse("#6FD3FF"));
-    private static readonly IBrush BrushOffline = new SolidColorBrush(Color.Parse("#64758A"));
-    private static readonly IBrush BrushWarn = new SolidColorBrush(Color.Parse("#FFD166"));
-    private static readonly IBrush BrushDanger = new SolidColorBrush(Color.Parse("#FF6B6B"));
-    private static readonly IBrush BrushSuccess = new SolidColorBrush(Color.Parse("#56D364"));
-    private static readonly IBrush BrushDim = new SolidColorBrush(Color.Parse("#8FA8A4"));
+    private static readonly IBrush BrushOnline = new SolidColorBrush(Color.Parse("#3B82F6"));
+    private static readonly IBrush BrushOffline = new SolidColorBrush(Color.Parse("#6F8096"));
+    private static readonly IBrush BrushWarn = new SolidColorBrush(Color.Parse("#F59E0B"));
+    private static readonly IBrush BrushDanger = new SolidColorBrush(Color.Parse("#EF4444"));
+    private static readonly IBrush BrushSuccess = new SolidColorBrush(Color.Parse("#22C55E"));
+    private static readonly IBrush BrushDim = new SolidColorBrush(Color.Parse("#7D8B9B"));
 
     private readonly AppSettings _settings = SettingsStore.Current;
     private readonly ScrcpyService _scrcpy = new();
+    private readonly ClipboardBridgeService _clipBridge = new();
     private readonly ObservableCollection<AppInfo> _apps = new();
     private readonly ObservableCollection<AppInfo> _visibleApps = new();
     private readonly ObservableCollection<AppInfo> _recent = new();
@@ -64,6 +65,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     private DispatcherTimer? _deviceTimer;
     private DispatcherTimer? _mediaTimer;
     private DispatcherTimer? _statusTimer;
+    private DispatcherTimer? _themeTimer;
     private TrayIcon? _tray;
     private IntPtr _clipboardHwnd;
     private bool _openedOnce;
@@ -86,6 +88,9 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         ListBreadcrumbs.ItemsSource = _breadcrumbs;
 
         _scrcpy.StatusChanged += OnCastStatus;
+        _clipBridge.ClipboardReceived += OnClipboardReceived;
+        WindowsNotificationService.Initialize();
+        WindowsNotificationService.Activated += () => Dispatcher.UIThread.Post(RestoreFromTray);
 
         Opened += OnOpened;
         Closing += OnClosing;
@@ -101,22 +106,6 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         RebuildBreadcrumbs(CurrentRemotePath);
         _uiReady = true;
 
-        // 调试/截图用：LJC_PAGE=files 之类，启动后直接落到指定页
-        var startPage = Environment.GetEnvironmentVariable("LJC_PAGE");
-        if (!string.IsNullOrWhiteSpace(startPage))
-        {
-            RadioButton? nav = startPage.ToLowerInvariant() switch
-            {
-                "files" => NavFiles,
-                "apps" => NavApps,
-                "sms" => NavSms,
-                "settings" => NavSettings,
-                _ => NavHome
-            };
-            if (nav is not null) nav.IsChecked = true;
-        }
-
-        TxtPageSub.Text = "设备、投屏与高级互联";
         TxtDropHint.Text = "文件将上传至 " + CurrentRemotePath;
     }
 
@@ -131,6 +120,12 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
         CreateTray();
         StartClipboardWatcher();
+
+        // 调试/截图用：LJC_PAGE=files 之类，在 SukiSideMenu 模板就绪后切换到指定页
+        var startPage = Environment.GetEnvironmentVariable("LJC_PAGE");
+        if (!string.IsNullOrWhiteSpace(startPage))
+            GoPage(startPage.ToLowerInvariant());
+
         await PollDevicesAsync();
 
         if (Environment.GetEnvironmentVariable("LJC_POPOVER") == "1") ToggleDevicePopover(true);
@@ -183,6 +178,15 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         _statusTimer.Start();
 
         StartPerfTimer();
+
+        _themeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _themeTimer.Tick += (_, _) =>
+        {
+            if (string.Equals(_settings.ThemeMode, "Auto", StringComparison.OrdinalIgnoreCase))
+                ApplyThemeAndBgUi();
+        };
+        _themeTimer.Start();
+
         _ = CheckUpdatesOnStartupAsync();
     }
 
@@ -265,10 +269,12 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         _deviceTimer?.Stop();
         _mediaTimer?.Stop();
         _statusTimer?.Stop();
+        _themeTimer?.Stop();
         _perfTimer?.Stop();
         _smsFlushTimer?.Stop();
         _searchTimer?.Stop();
         StopClipboardWatcher();
+        _clipBridge.Dispose();
         _scrcpy.Dispose();
         DetachHelper();
         SettingsStore.Save();
@@ -322,14 +328,19 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
     private async Task PushLocalClipboardToPhoneAsync()
     {
-        if (!_settings.SyncClipboard || _helper is not { IsConnected: true } || Clipboard is null) return;
+        if (!_settings.SyncClipboard || Clipboard is null) return;
+        if (!_clipBridge.IsReady && _helper is not { IsConnected: true }) return;
         try
         {
             var text = await Clipboard.TryGetTextAsync();
             if (string.IsNullOrEmpty(text)) return;
             if (string.Equals(text, _lastClip, StringComparison.Ordinal)) return;
             _lastClip = text;
-            await _helper.SendClipAsync(text);
+
+            if (_clipBridge.IsReady && await _clipBridge.SendClipAsync(text))
+                return;
+            if (_helper is { IsConnected: true })
+                await _helper.SendClipAsync(text);
         }
         catch (Exception ex)
         {
@@ -402,55 +413,13 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         }
     }
 
-    private void TitleBar_PointerPressed(object? sender, PointerPressedEventArgs e)
+    private void SideMenu_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        if (e.ClickCount == 2)
-        {
-            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-            return;
-        }
-        BeginMoveDrag(e);
-    }
+        if (!_uiReady) return;
+        if (SideMenu.SelectedItem is not SukiUI.Controls.SukiSideMenuItem item) return;
 
-    private void BtnMin_Click(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-
-    private void BtnMax_Click(object? sender, RoutedEventArgs e) =>
-        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-
-    private void BtnClose_Click(object? sender, RoutedEventArgs e) => Close();
-
-    private void Nav_Checked(object? sender, RoutedEventArgs e)
-    {
-        if (!_uiReady || sender is not RadioButton rb || rb.IsChecked != true) return;
-
-        var tag = rb.Tag as string ?? "home";
+        var tag = item.Tag as string ?? "home";
         _currentPageTag = tag;
-
-        PageHome.IsVisible = tag == "home";
-        PageFiles.IsVisible = tag == "files";
-        PageApps.IsVisible = tag == "apps";
-        PageSms.IsVisible = tag == "sms";
-        PageSettings.IsVisible = tag == "settings";
-
-        Control page = tag switch
-        {
-            "files" => PageFiles,
-            "apps" => PageApps,
-            "sms" => PageSms,
-            "settings" => PageSettings,
-            _ => PageHome
-        };
-        AnimateIn(page, 12, 220);
-
-        (TxtPageTitle.Text, TxtPageSub.Text) = tag switch
-        {
-            "files" => ("文件", "浏览、上传、下载与 Root 文件管理"),
-            "apps" => ("应用", "一键启动并投屏、安装 APK"),
-            "sms" => ("短信", "最近 50 条收件箱短信与验证码提取"),
-            "settings" => ("设置", "连接策略、高级互联与软件更新"),
-            _ => ("概览", _device?.IsOnline == true ? "设备已就绪" : "设备、投屏与高级互联")
-        };
 
         if (tag == "files" && _files.Count == 0 && !string.IsNullOrEmpty(_serial))
             _ = LoadDirectoryAsync(CurrentRemotePath);
@@ -479,14 +448,15 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
     private void GoPage(string tag)
     {
-        foreach (var rb in new[] { NavHome, NavFiles, NavApps, NavSms, NavSettings })
-            rb.IsChecked = (rb.Tag as string) == tag;
+        SideMenu.SelectedItem = tag switch
+        {
+            "files" => NavFiles,
+            "apps" => NavApps,
+            "sms" => NavSms,
+            "settings" => NavSettings,
+            _ => NavHome
+        };
     }
-
-    private void BtnQuickApps_Click(object? sender, RoutedEventArgs e) => GoPage("apps");
-    private void BtnQuickSms_Click(object? sender, RoutedEventArgs e) => GoPage("sms");
-    private void BtnQuickFiles_Click(object? sender, RoutedEventArgs e) => GoPage("files");
-    private void BtnQuickSettings_Click(object? sender, RoutedEventArgs e) => GoPage("settings");
 
     // ───────────────────────── 设备 ─────────────────────────
 
@@ -598,6 +568,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
             if (_deviceEpoch != epoch) return;
 
             _ = LoadDirectoryAsync(CurrentRemotePath);
+            _ = StartClipBridgeForDeviceAsync(device.Serial, epoch);
 
             // 只有已安装助手时才尝试建立 socket 通道，避免对未装助手的手机反复建隧道
             if (!_helperInstalled)
@@ -643,8 +614,22 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         }
     }
 
+    private async Task StartClipBridgeForDeviceAsync(string serial, int epoch)
+    {
+        var ok = await _clipBridge.StartAsync(serial, HelperApkPath);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_deviceEpoch != epoch || !string.Equals(_serial, serial, StringComparison.Ordinal)) return;
+            BadgeClipBridge.IsVisible = ok;
+            if (ok)
+                TxtClipBridgeState.Text = _clipBridge.Mode == "event" ? "双向剪贴板就绪（实时）" : "双向剪贴板就绪";
+        });
+    }
+
     private void DetachHelper()
     {
+        _clipBridge.Stop();
+        BadgeClipBridge.IsVisible = false;
         if (_helper != null)
         {
             _helper.Dispose();
@@ -693,12 +678,9 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         TxtSideDevice.Text = d?.DisplayName ?? "未连接设备";
         TxtSideHint.Text = online ? (d!.IsWireless ? "无线调试" : "USB 连接") : "USB 或无线调试";
         TxtDevName.Text = d?.DisplayName ?? "未连接设备";
-        TxtDevSerial.Text = d?.Serial ?? "插入 USB 或连接无线调试";
+        TxtDevSerial.Text = d?.Serial ?? "插入 USB 数据线或通过右上角设备胶囊配对无线调试";
         TxtDevState.Text = online ? (d!.IsWireless ? "Wi-Fi 连接" : "USB 连接") : (d?.StateText ?? "离线");
-
-        // 仅在概览页更新副标题，绝不覆盖文件/应用/短信/设置页的副标题
-        if (_currentPageTag == "home")
-            TxtPageSub.Text = online ? "设备已就绪" : "等待设备连接";
+        TxtHomeSub.Text = online ? "设备已就绪，可随时投屏或同步数据" : "等待设备连接";
 
         BtnCast.IsEnabled = online;
         BtnStopCast.IsEnabled = online;
@@ -792,26 +774,18 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
     private void SetWifiVisual(bool connected, int level, string ssid)
     {
-        WifiArc1.IsVisible = connected && level >= 1;
-        WifiArc2.IsVisible = connected && level >= 2;
-        WifiArc3.IsVisible = connected && level >= 3;
-        WifiSlash.IsVisible = !connected;
+        var brush = connected ? BrushOnline : BrushOffline;
+        IconDevWifi.Foreground = brush;
+        TopWifiIcon.Foreground = brush;
         TxtDevWifi.Text = connected ? (string.IsNullOrWhiteSpace(ssid) ? "已连接" : ssid) : "未连接";
-
-        TopWifiArc1.IsVisible = connected && level >= 1;
-        TopWifiArc2.IsVisible = connected && level >= 2;
-        TopWifiArc3.IsVisible = connected && level >= 3;
-        TopWifiSlash.IsVisible = !connected;
     }
 
     private void SetBtVisual(bool on)
     {
         var brush = on ? BrushOnline : BrushOffline;
-        IcoBt.Fill = brush;
-        BtSlash.IsVisible = !on;
+        IconDevBt.Foreground = brush;
+        TopBtIcon.Foreground = brush;
         TxtDevBt.Text = on ? "已开启" : "已关闭";
-        TopBt.Fill = brush;
-        TopBtSlash.IsVisible = !on;
     }
 
     private async void BtnDisconnect_Click(object? sender, RoutedEventArgs e)
@@ -923,11 +897,40 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     private void OnNotificationReceived(string app, string title, string text)
     {
         if (!_settings.SyncNotifications) return;
-        var body = string.IsNullOrWhiteSpace(text) ? title : title + " · " + text;
-        Dispatcher.UIThread.Post(() =>
+
+        var safeTitle = string.IsNullOrWhiteSpace(title) ? "新通知" : title;
+        var safeText = text ?? "";
+        var copiedCode = _settings.AutoCopyNotificationCode
+            ? SmsItem.ExtractVerificationCode(safeTitle + "\n" + safeText)
+            : "";
+
+        Dispatcher.UIThread.Post(async () =>
         {
-            Toast(app + "：" + body);
-            ToastWindow.Show(app, string.IsNullOrWhiteSpace(title) ? "新通知" : title, text ?? "");
+            if (copiedCode.Length > 0 && Clipboard is not null)
+            {
+                try
+                {
+                    _lastClip = copiedCode;
+                    await Clipboard.SetTextAsync(copiedCode);
+                    Toast($"已自动复制验证码 {copiedCode}", success: true);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("自动复制通知验证码失败：" + ex.Message);
+                    copiedCode = "";
+                }
+            }
+
+            var delivered = _settings.UseWindowsNativeNotifications
+                && WindowsNotificationService.TryShow(app, safeTitle, safeText, copiedCode);
+
+            if (!delivered)
+            {
+                var overlayBody = copiedCode.Length > 0
+                    ? (string.IsNullOrWhiteSpace(safeText) ? $"已自动复制验证码：{copiedCode}" : $"{safeText}\n已自动复制验证码：{copiedCode}")
+                    : safeText;
+                ToastWindow.Show(app, safeTitle, overlayBody);
+            }
         });
     }
 
@@ -960,11 +963,13 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
     // ───────────────────────── UI 工具 ─────────────────────────
 
+    private IBrush ResolveBrush(string key, IBrush fallback) =>
+        this.TryFindResource(key, ActualThemeVariant, out var res) && res is IBrush b ? b : fallback;
+
     private void Toast(string message, bool error = false, bool success = false)
     {
-        var accentColor = error ? "#FF6B6B" : (success ? "#56D364" : "#6FD3FF");
-        var bgColor = error ? "#F0251215" : "#F00E1924";
-        var borderColor = error ? "#55FF6B6B" : (success ? "#4456D364" : "#3A6FD3FF");
+        var accentColor = error ? "#EF4444" : (success ? "#22C55E" : "#3B82F6");
+        var borderColor = error ? "#55EF4444" : (success ? "#4422C55E" : "#403B82F6");
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
         grid.Children.Add(new Border
@@ -985,15 +990,15 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
         var border = new Border
         {
-            Background = new SolidColorBrush(Color.Parse(bgColor)),
             BorderBrush = new SolidColorBrush(Color.Parse(borderColor)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(11, 10, 14, 10),
             MaxWidth = 420,
-            BoxShadow = BoxShadows.Parse("0 10 26 0 #66000000"),
+            BoxShadow = BoxShadows.Parse("0 10 26 0 #44000000"),
             Child = grid
         };
+        border[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(error ? "AppToastErrorBg" : "AppToastBg");
         border.Opacity = 0;
         border.RenderTransform = TransformOperations.Parse("translateY(10px)");
         border.Transitions = new Transitions
@@ -1149,12 +1154,14 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     {
         var hasTrack = !string.IsNullOrWhiteSpace(media.Title);
         TxtMediaTitle.Text = hasTrack ? media.Title : "没有正在播放的媒体";
-        TxtMediaArtist.Text = hasTrack ? media.Artist : "";
+        TxtMediaArtist.Text = hasTrack ? media.Artist : "在手机上播放音乐或视频时将自动同步";
         _mediaPlaying = media.Playing;
         IconPlay.IsVisible = !_mediaPlaying;
         IconPause.IsVisible = _mediaPlaying;
         TxtMediaState.Text = !hasTrack ? "空闲" : (_mediaPlaying ? "播放中" : "已暂停");
-        MediaArtBorder.BorderBrush = _mediaPlaying ? BrushOnline : new SolidColorBrush(Color.Parse("#1F3342"));
+        MediaArtBorder.BorderBrush = _mediaPlaying
+            ? BrushOnline
+            : ResolveBrush("AppSubtleBorder", BrushOffline);
     }
 
     private void OnMediaChanged(MediaInfo media)

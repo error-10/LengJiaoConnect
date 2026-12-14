@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -249,6 +250,135 @@ public partial class MainWindow
     {
         if (sender is Button { DataContext: AppInfo app })
             await LaunchAppAsync(app);
+    }
+
+    private static AppInfo? AppFromMenu(object? sender) =>
+        sender is MenuItem { DataContext: AppInfo app } ? app : null;
+
+    private async void MenuAppLaunch_Click(object? sender, RoutedEventArgs e)
+    {
+        if (AppFromMenu(sender) is { } app) await LaunchAppAsync(app);
+    }
+
+    private async void MenuAppCopyPackage_Click(object? sender, RoutedEventArgs e)
+    {
+        if (AppFromMenu(sender) is not { } app || Clipboard is null) return;
+        try
+        {
+            _lastClip = app.PackageName;
+            await Clipboard.SetTextAsync(app.PackageName);
+            Toast("已复制包名 " + app.PackageName, success: true);
+        }
+        catch (Exception ex) { Log.Warn("复制包名失败：" + ex.Message); }
+    }
+
+    private async void MenuAppDetails_Click(object? sender, RoutedEventArgs e)
+    {
+        if (AppFromMenu(sender) is not { } app) return;
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
+
+        Busy("正在读取应用详情…", true);
+        try
+        {
+            var dump = await Adb.ShellTextAsync(_serial, $"dumpsys package {Adb.Quote(app.PackageName)} | grep -E 'versionName|versionCode|codePath|flags='", 10000);
+            var apkPath = await Adb.ShellTextAsync(_serial, $"pm path {Adb.Quote(app.PackageName)}", 8000);
+            var firstApk = apkPath.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Trim())
+                .FirstOrDefault(l => l.StartsWith("package:", StringComparison.Ordinal))?["package:".Length..] ?? "";
+
+            var sizeText = "未知";
+            if (!string.IsNullOrEmpty(firstApk))
+            {
+                var stat = await Adb.ShellTextAsync(_serial, $"stat -c %s {Adb.Quote(firstApk)} 2>/dev/null || ls -l {Adb.Quote(firstApk)}", 6000);
+                if (long.TryParse(stat.Trim(), out var bytes) && bytes > 0)
+                    sizeText = AndroidFile.FormatSize(bytes);
+            }
+
+            var verName = System.Text.RegularExpressions.Regex.Match(dump, @"versionName=([^\s]+)");
+            var verCode = System.Text.RegularExpressions.Regex.Match(dump, @"versionCode=(\d+)");
+            var isSystem = dump.Contains("SYSTEM", StringComparison.OrdinalIgnoreCase)
+                           || firstApk.StartsWith("/system/", StringComparison.Ordinal)
+                           || firstApk.StartsWith("/product/", StringComparison.Ordinal)
+                           || firstApk.StartsWith("/vendor/", StringComparison.Ordinal);
+
+            var body =
+                $"应用名称：{app.DisplayName}\n" +
+                $"包名：{app.PackageName}\n" +
+                $"版本：{(verName.Success ? verName.Groups[1].Value : "未知")}{(verCode.Success ? $"（{verCode.Groups[1].Value}）" : "")}\n" +
+                $"类型：{(isSystem ? "系统应用" : "用户应用")}\n" +
+                $"安装包大小：{sizeText}\n" +
+                $"安装路径：{(string.IsNullOrEmpty(firstApk) ? "未知" : firstApk)}\n" +
+                $"本地启动次数：{app.LaunchCount} 次";
+
+            var pkg = app.PackageName;
+            var serial = _serial;
+            ShowInfo("应用详情", body, "在手机端打开应用信息", () =>
+            {
+                _ = Adb.ShellAsync(serial, $"am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:{pkg}");
+            });
+        }
+        catch (Exception ex)
+        {
+            Toast("读取应用详情失败：" + ex.Message, true);
+        }
+        finally { Busy("", false); }
+    }
+
+    private async void MenuAppForceStop_Click(object? sender, RoutedEventArgs e)
+    {
+        if (AppFromMenu(sender) is not { } app) return;
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
+
+        var r = await Adb.ShellAsync(_serial, $"am force-stop {Adb.Quote(app.PackageName)}", 8000);
+        Toast(r.Ok ? $"已强制停止 {app.DisplayName}" : "强制停止失败：" + r.Best, !r.Ok, r.Ok);
+    }
+
+    private async void MenuAppClearData_Click(object? sender, RoutedEventArgs e)
+    {
+        if (AppFromMenu(sender) is not { } app) return;
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
+        if (!await ConfirmAsync("清空应用数据", $"确定清空「{app.DisplayName}」的全部本地数据与缓存？此操作不可恢复。", "清空", "取消")) return;
+
+        Busy($"正在清空 {app.DisplayName} 数据…", true);
+        try
+        {
+            var r = await Adb.ShellAsync(_serial, $"pm clear {Adb.Quote(app.PackageName)}", 15000);
+            var ok = r.Ok && r.All.Contains("Success", StringComparison.OrdinalIgnoreCase);
+            Toast(ok ? $"已清空 {app.DisplayName} 数据" : "清空失败：" + r.Best, !ok, ok);
+        }
+        finally { Busy("", false); }
+    }
+
+    private async void MenuAppUninstall_Click(object? sender, RoutedEventArgs e)
+    {
+        if (AppFromMenu(sender) is not { } app) return;
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
+        if (!await ConfirmAsync("卸载应用", $"确定从手机卸载「{app.DisplayName}」（{app.PackageName}）？", "卸载", "取消")) return;
+
+        Busy($"正在卸载 {app.DisplayName}…", true);
+        try
+        {
+            var r = await Adb.RunAsync(new[] { "-s", _serial, "uninstall", app.PackageName }, 60000);
+            var ok = r.Ok && r.All.Contains("Success", StringComparison.OrdinalIgnoreCase);
+            if (ok)
+            {
+                app.DisposeIcon();
+                _apps.Remove(app);
+                ApplyAppFilter();
+                RebuildRecent();
+                SaveAppsCacheAsync(_serial, _apps.ToList());
+                Toast($"已卸载 {app.DisplayName}", success: true);
+            }
+            else
+            {
+                var detail = r.All.Contains("DELETE_FAILED_INTERNAL_ERROR", StringComparison.OrdinalIgnoreCase)
+                             || r.All.Contains("DELETE_FAILED_DEVICE_POLICY_MANAGER", StringComparison.OrdinalIgnoreCase)
+                    ? "该应用可能为系统预装或受设备策略保护，无法直接卸载"
+                    : r.Best;
+                Toast("卸载失败：" + detail, true);
+            }
+        }
+        finally { Busy("", false); }
     }
 
     private async Task LaunchAppAsync(AppInfo app)

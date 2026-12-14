@@ -4,6 +4,7 @@ using System.Threading;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using LengJiaoConnect.Services;
 
@@ -34,7 +35,7 @@ public partial class App : Application
             Log.Fatal("域未处理异常", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString() ?? "未知域异常"));
 
         SettingsStore.Load();
-        ApplyBrandTheme();
+        ApplyThemeFromSettings();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow();
@@ -42,19 +43,32 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    // 覆盖 Suki 默认强调色为品牌冰青色，保持整体视觉一致
-    private static void ApplyBrandTheme()
+    public static ThemeVariant ResolveTargetTheme(AppSettings s, DateTime now)
+    {
+        if (string.Equals(s.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase))
+            return ThemeVariant.Light;
+        if (string.Equals(s.ThemeMode, "Dark", StringComparison.OrdinalIgnoreCase))
+            return ThemeVariant.Dark;
+
+        var start = Math.Clamp(s.LightStartHour, 0, 23);
+        var end = Math.Clamp(s.LightEndHour, 0, 24);
+        var h = now.Hour;
+        var isLight = start < end ? (h >= start && h < end) : (h >= start || h < end);
+        return isLight ? ThemeVariant.Light : ThemeVariant.Dark;
+    }
+
+    public static void ApplyThemeFromSettings()
     {
         try
         {
             var theme = SukiUI.SukiTheme.GetInstance();
-            var brand = new SukiUI.Models.SukiColorTheme("棱角青", Avalonia.Media.Color.Parse("#6FD3FF"), Avalonia.Media.Color.Parse("#A8C7FF"));
-            theme.AddColorTheme(brand);
-            theme.ChangeColorTheme(brand);
+            var target = ResolveTargetTheme(SettingsStore.Current, DateTime.Now);
+            if (theme.ActiveBaseTheme != target)
+                theme.ChangeBaseTheme(target);
         }
         catch (Exception ex)
         {
-            Log.Warn("品牌主题应用失败：" + ex.Message);
+            Log.Warn("应用主题失败：" + ex.Message);
         }
     }
 

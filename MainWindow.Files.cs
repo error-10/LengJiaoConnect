@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using LengJiaoConnect.Models;
@@ -134,10 +135,15 @@ public partial class MainWindow
                 var perm = m.Groups["perm"].Value;
                 var isLink = perm[0] == 'l';
                 var name = m.Groups["name"].Value;
+                var linkTarget = "";
                 if (isLink)
                 {
                     var linkIndex = name.IndexOf(" -> ", StringComparison.Ordinal);
-                    if (linkIndex >= 0) name = name[..linkIndex];
+                    if (linkIndex >= 0)
+                    {
+                        linkTarget = name[(linkIndex + 4)..];
+                        name = name[..linkIndex];
+                    }
                 }
                 if (name is "." or "..") continue;
 
@@ -153,7 +159,9 @@ public partial class MainWindow
                     Size = size,
                     Modified = modified == default ? null : modified,
                     IsDirectory = isDir,
-                    IsLink = isLink
+                    IsLink = isLink,
+                    Permissions = perm,
+                    LinkTarget = linkTarget
                 });
             }
 
@@ -206,7 +214,82 @@ public partial class MainWindow
             _ = LoadDirectoryAsync(target);
     }
 
+    private void BtnHomeDir_Click(object? sender, RoutedEventArgs e) => _ = LoadDirectoryAsync("/sdcard/");
+
     private void BtnRefreshFiles_Click(object? sender, RoutedEventArgs e) => _ = LoadDirectoryAsync(_currentPath);
+
+    private void FileContextMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        var selected = ListFiles.SelectedItems?.Cast<AndroidFile>().ToList() ?? new();
+        var count = selected.Count;
+        MenuFileOpen.IsEnabled = count == 1;
+        MenuFileInstallApk.IsVisible = count == 1 && selected[0].IsApk;
+        MenuFileDownload.IsEnabled = selected.Any(f => !f.IsDirectory);
+        MenuFileRename.IsEnabled = count == 1;
+        MenuFileCopyPath.IsEnabled = count <= 1;
+        MenuFileProperties.IsEnabled = count == 1;
+        MenuFileDelete.IsEnabled = count > 0;
+    }
+
+    private async void MenuFileOpen_Click(object? sender, RoutedEventArgs e)
+    {
+        if (ListFiles.SelectedItem is not AndroidFile file) return;
+        await OpenFileItemAsync(file);
+    }
+
+    private async void MenuFileInstallApk_Click(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_serial)) { Toast("请先连接设备", true); return; }
+        if (ListFiles.SelectedItem is not AndroidFile { IsApk: true } file) return;
+
+        Busy($"正在安装 {file.Name}…", true);
+        var tmp = "/data/local/tmp/ljc_inst_" + Guid.NewGuid().ToString("N") + ".apk";
+        try
+        {
+            var cp = await RunFileShellAsync(_serial, $"cp -f {Adb.Quote(file.Path)} {Adb.Quote(tmp)}");
+            if (!cp.Ok) { Toast("准备安装包失败：" + cp.Best, true); return; }
+
+            var inst = await Adb.ShellAsync(_serial, $"pm install -r -t -d {Adb.Quote(tmp)}", 120000);
+            var ok = inst.Ok && inst.All.Contains("Success", StringComparison.OrdinalIgnoreCase);
+            Toast(ok ? $"安装完成：{file.Name}" : "安装失败：" + inst.Best, !ok, ok);
+            if (ok && _helper is { IsConnected: true }) await RequestAppsAsync();
+        }
+        finally
+        {
+            _ = Adb.ShellAsync(_serial, $"rm -f {Adb.Quote(tmp)}", 6000);
+            Busy("", false);
+        }
+    }
+
+    private async void MenuFileCopyPath_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Clipboard is null) return;
+        var path = ListFiles.SelectedItem is AndroidFile file ? file.Path : _currentPath;
+        try
+        {
+            _lastClip = path;
+            await Clipboard.SetTextAsync(path);
+            Toast("已复制路径 " + path, success: true);
+        }
+        catch (Exception ex) { Log.Warn("复制路径失败：" + ex.Message); }
+    }
+
+    private void MenuFileProperties_Click(object? sender, RoutedEventArgs e)
+    {
+        if (ListFiles.SelectedItem is not AndroidFile file) return;
+        var kind = file.IsDirectory ? "文件夹" : (file.IsLink ? "符号链接" : "文件");
+        var lines =
+            $"名称：{file.Name}\n" +
+            $"完整路径：{file.Path}\n" +
+            $"类型：{kind}\n" +
+            $"大小：{(file.IsDirectory ? "—" : AndroidFile.FormatSize(file.Size))}\n" +
+            $"修改时间：{(string.IsNullOrEmpty(file.DateText) ? "未知" : file.DateText)}\n" +
+            $"权限：{(string.IsNullOrEmpty(file.Permissions) ? "未知" : file.Permissions)}";
+        if (file.IsLink && !string.IsNullOrEmpty(file.LinkTarget))
+            lines += $"\n链接目标：{file.LinkTarget}";
+
+        ShowInfo("文件属性", lines);
+    }
 
     private void BtnUp_Click(object? sender, RoutedEventArgs e)
     {
@@ -423,6 +506,11 @@ public partial class MainWindow
     private async void ListFiles_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (ListFiles.SelectedItem is not AndroidFile file) return;
+        await OpenFileItemAsync(file);
+    }
+
+    private async Task OpenFileItemAsync(AndroidFile file)
+    {
         if (file.IsDirectory)
         {
             await LoadDirectoryAsync(file.Path);

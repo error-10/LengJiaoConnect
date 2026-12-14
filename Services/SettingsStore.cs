@@ -21,6 +21,24 @@ public sealed class AppSettings
     public bool ShowHiddenFiles { get; set; }
     public bool UseRoot { get; set; }
 
+    /// <summary>主题模式：Auto（按时间自动切换）/ Light / Dark。</summary>
+    public string ThemeMode { get; set; } = "Auto";
+
+    /// <summary>自动浅色起始小时（含），默认 6 点。</summary>
+    public int LightStartHour { get; set; } = 6;
+
+    /// <summary>自动浅色结束小时（不含），默认 18 点。</summary>
+    public int LightEndHour { get; set; } = 18;
+
+    /// <summary>SukiUI 背景样式：GradientSoft / Gradient / Bubble / Flat。</summary>
+    public string BackgroundStyle { get; set; } = "GradientSoft";
+
+    /// <summary>手机通知优先通过 Windows 原生通知中心推送，失败时自动降级桌面浮窗。</summary>
+    public bool UseWindowsNativeNotifications { get; set; } = true;
+
+    /// <summary>收到手机通知时识别到短信验证码则自动复制到剪贴板。</summary>
+    public bool AutoCopyNotificationCode { get; set; } = true;
+
     /// <summary>上次连接的无线设备地址（ip:port），用于记录随机无线调试端口。</summary>
     public string LastEndpoint { get; set; } = "";
 

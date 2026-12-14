@@ -1,8 +1,64 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:suki="https://github.com/kikipoulet/SukiUI"
-             x:Class="LengJiaoConnect.App"
-             RequestedThemeVariant="Dark">
+             x:Class="LengJiaoConnect.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <FontFamily x:Key="FluentIcons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="AppInk" Color="#18202C" />
+                    <SolidColorBrush x:Key="AppInkDim" Color="#526071" />
+                    <SolidColorBrush x:Key="AppInkMute" Color="#7D8B9B" />
+                    <SolidColorBrush x:Key="AppBrand" Color="#2563EB" />
+                    <SolidColorBrush x:Key="AppBrandSoft" Color="#1A2563EB" />
+                    <SolidColorBrush x:Key="AppBrandBorder" Color="#402563EB" />
+                    <SolidColorBrush x:Key="AppSubtleBg" Color="#0C0F172A" />
+                    <SolidColorBrush x:Key="AppSubtleBorder" Color="#1A0F172A" />
+                    <SolidColorBrush x:Key="AppHoverBg" Color="#142563EB" />
+                    <SolidColorBrush x:Key="AppDivider" Color="#160F172A" />
+                    <SolidColorBrush x:Key="AppPopoverBg" Color="#F7FFFFFF" />
+                    <SolidColorBrush x:Key="AppPopoverBorder" Color="#240F172A" />
+                    <SolidColorBrush x:Key="AppOverlayScrim" Color="#550F172A" />
+                    <SolidColorBrush x:Key="AppToastBg" Color="#F5FFFFFF" />
+                    <SolidColorBrush x:Key="AppToastErrorBg" Color="#FFF5F5" />
+                    <SolidColorBrush x:Key="AppDangerBg" Color="#16EF4444" />
+                    <SolidColorBrush x:Key="AppDangerFg" Color="#DC2626" />
+                    <SolidColorBrush x:Key="AppDangerBorder" Color="#44EF4444" />
+                    <SolidColorBrush x:Key="AppBadgeGreenBg" Color="#1E16A34A" />
+                    <SolidColorBrush x:Key="AppBadgeGreenFg" Color="#15803D" />
+                    <SolidColorBrush x:Key="AppBadgeWarnBg" Color="#22D97706" />
+                    <SolidColorBrush x:Key="AppBadgeWarnFg" Color="#B45309" />
+                    <SolidColorBrush x:Key="AppDropBg" Color="#D8F8FAFC" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="AppInk" Color="#EFF4FA" />
+                    <SolidColorBrush x:Key="AppInkDim" Color="#9FB0C4" />
+                    <SolidColorBrush x:Key="AppInkMute" Color="#6F8096" />
+                    <SolidColorBrush x:Key="AppBrand" Color="#60A5FA" />
+                    <SolidColorBrush x:Key="AppBrandSoft" Color="#1E60A5FA" />
+                    <SolidColorBrush x:Key="AppBrandBorder" Color="#4460A5FA" />
+                    <SolidColorBrush x:Key="AppSubtleBg" Color="#0FFFFFFF" />
+                    <SolidColorBrush x:Key="AppSubtleBorder" Color="#1BFFFFFF" />
+                    <SolidColorBrush x:Key="AppHoverBg" Color="#1A60A5FA" />
+                    <SolidColorBrush x:Key="AppDivider" Color="#18FFFFFF" />
+                    <SolidColorBrush x:Key="AppPopoverBg" Color="#F5141A24" />
+                    <SolidColorBrush x:Key="AppPopoverBorder" Color="#2EFFFFFF" />
+                    <SolidColorBrush x:Key="AppOverlayScrim" Color="#99000000" />
+                    <SolidColorBrush x:Key="AppToastBg" Color="#F217202E" />
+                    <SolidColorBrush x:Key="AppToastErrorBg" Color="#F2291518" />
+                    <SolidColorBrush x:Key="AppDangerBg" Color="#22EF4444" />
+                    <SolidColorBrush x:Key="AppDangerFg" Color="#FCA5A5" />
+                    <SolidColorBrush x:Key="AppDangerBorder" Color="#50EF4444" />
+                    <SolidColorBrush x:Key="AppBadgeGreenBg" Color="#2222C55E" />
+                    <SolidColorBrush x:Key="AppBadgeGreenFg" Color="#86EFAC" />
+                    <SolidColorBrush x:Key="AppBadgeWarnBg" Color="#26F59E0B" />
+                    <SolidColorBrush x:Key="AppBadgeWarnFg" Color="#FCD34D" />
+                    <SolidColorBrush x:Key="AppDropBg" Color="#CC0B111A" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
     <Application.Styles>
         <FluentTheme />
         <suki:SukiTheme ThemeColor="Blue" Locale="zh-CN" />

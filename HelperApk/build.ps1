@@ -46,10 +46,11 @@ Write-Host "build-tools: $($buildTools.FullName)"
 Write-Host "android.jar: $androidJar"
 
 # ---------- 清理 ----------
-$gen     = Join-Path $here 'gen'
-$classes = Join-Path $here 'classes'
-$dexDir  = Join-Path $here 'dex'
-foreach ($dir in @($gen, $classes, $dexDir)) {
+$gen         = Join-Path $here 'gen'
+$classes     = Join-Path $here 'classes'
+$stubClasses = Join-Path $here 'stub_classes'
+$dexDir      = Join-Path $here 'dex'
+foreach ($dir in @($gen, $classes, $stubClasses, $dexDir)) {
     if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
     New-Item -ItemType Directory -Path $dir | Out-Null
 }
@@ -63,9 +64,20 @@ foreach ($f in @($unsigned, $aligned, $output)) { if (Test-Path $f) { Remove-Ite
 if ($LASTEXITCODE -ne 0) { throw "aapt package 失败" }
 
 # ---------- 2. 编译 ----------
+$stubDir = Join-Path $here 'stubs'
+$compileCp = $androidJar
+if (Test-Path $stubDir) {
+    $stubSources = @(Get-ChildItem $stubDir -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+    if ($stubSources.Count -gt 0) {
+        & (Join-Path $jdk 'bin\javac.exe') -encoding UTF-8 -source 8 -target 8 `
+            -nowarn -bootclasspath $androidJar -classpath $androidJar -d $stubClasses $stubSources
+        if ($LASTEXITCODE -ne 0) { throw "javac (stubs) 失败" }
+        $compileCp = "$androidJar;$stubClasses"
+    }
+}
 $sources = @(Get-ChildItem $here -Filter *.java | ForEach-Object { $_.FullName })
 & (Join-Path $jdk 'bin\javac.exe') -encoding UTF-8 -source 8 -target 8 `
-    -nowarn -bootclasspath $androidJar -classpath $androidJar -d $classes $sources
+    -nowarn -bootclasspath $androidJar -classpath $compileCp -d $classes $sources
 if ($LASTEXITCODE -ne 0) { throw "javac 失败" }
 
 # ---------- 3. dex ----------

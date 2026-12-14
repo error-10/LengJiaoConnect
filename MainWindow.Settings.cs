@@ -35,7 +35,7 @@ public partial class MainWindow
     private static string ResolveCurrentVersion()
     {
         var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v == null ? "3.2.6" : $"{v.Major}.{v.Minor}.{v.Build}";
+        return v == null ? "3.3.0" : $"{v.Major}.{v.Minor}.{v.Build}";
     }
 
     private void WireHelperEvents(HelperClient helper, int epoch)
@@ -90,6 +90,7 @@ public partial class MainWindow
         ChkAutoReconnect.IsChecked = _settings.AutoReconnect;
         ChkSyncClipboard.IsChecked = _settings.SyncClipboard;
         ChkSyncNotifications.IsChecked = _settings.SyncNotifications;
+        ChkAutoCopyCode.IsChecked = _settings.AutoCopyNotificationCode;
         ChkSyncApps.IsChecked = _settings.SyncApps;
         ChkSyncSms.IsChecked = _settings.SyncSms;
         ChkShowHidden.IsChecked = _settings.ShowHiddenFiles;
@@ -101,12 +102,129 @@ public partial class MainWindow
         ChkCastScreenOff.IsChecked = _settings.CastScreenOff;
         (Q0.IsChecked, Q1.IsChecked, Q2.IsChecked) = (_settings.Quality == 0, _settings.Quality == 1, _settings.Quality == 2);
 
+        CmbThemeMode.SelectedIndex = _settings.ThemeMode switch
+        {
+            "Light" => 1,
+            "Dark" => 2,
+            _ => 0
+        };
+        NumLightStart.Value = Math.Clamp(_settings.LightStartHour, 0, 23);
+        NumLightEnd.Value = Math.Clamp(_settings.LightEndHour, 1, 24);
+        CmbBgStyle.SelectedIndex = _settings.BackgroundStyle switch
+        {
+            "Gradient" => 1,
+            "Bubble" => 2,
+            "Flat" => 3,
+            _ => 0
+        };
+        CmbNotifChannel.SelectedIndex = _settings.UseWindowsNativeNotifications ? 0 : 1;
+
+        ApplyThemeAndBgUi();
         UpdateLastEndpointUi();
         TxtVersion.Text = "v" + CurrentVersion;
         TxtSideVersion.Text = "v" + CurrentVersion;
         TxtRemoteVersion.Text = "等待检查";
         TxtUpdateBadge.Text = "待检查";
         SyncAutoStartCheckbox();
+    }
+
+    private void ApplyThemeAndBgUi()
+    {
+        App.ApplyThemeFromSettings();
+        var active = SukiUI.SukiTheme.GetInstance().ActiveBaseTheme;
+        var isLight = active == Avalonia.Styling.ThemeVariant.Light;
+        TxtThemeIcon.Text = isLight ? "\uE706" : "\uE708";
+        try
+        {
+            var logoUri = new Uri(isLight
+                ? "avares://LengJiaoConnect/Assets/app-logo.png"
+                : "avares://LengJiaoConnect/Assets/app-logo-white.png");
+            var logoBmp = new Avalonia.Media.Imaging.Bitmap(Avalonia.Platform.AssetLoader.Open(logoUri));
+            ImgTitleLogo.Source = logoBmp;
+            ImgAboutLogo.Source = logoBmp;
+        }
+        catch { }
+
+        var modeText = _settings.ThemeMode switch
+        {
+            "Light" => "始终浅色",
+            "Dark" => "始终深色",
+            _ => $"按时间自动（{_settings.LightStartHour:00}:00–{_settings.LightEndHour:00}:00 浅色，当前{(isLight ? "浅色" : "深色")}）"
+        };
+        TxtThemeSummary.Text = modeText;
+        ToolTip.SetTip(BtnThemeQuick, $"当前主题：{modeText}（点击切换）");
+        PanelAutoHours.IsVisible = string.Equals(_settings.ThemeMode, "Auto", StringComparison.OrdinalIgnoreCase);
+
+        BackgroundStyle = _settings.BackgroundStyle switch
+        {
+            "Gradient" => SukiUI.Enums.SukiBackgroundStyle.Gradient,
+            "Bubble" => SukiUI.Enums.SukiBackgroundStyle.Bubble,
+            "Flat" => SukiUI.Enums.SukiBackgroundStyle.Flat,
+            _ => SukiUI.Enums.SukiBackgroundStyle.GradientSoft
+        };
+        BackgroundAnimationEnabled = !string.Equals(_settings.BackgroundStyle, "Flat", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void BtnThemeQuick_Click(object? sender, RoutedEventArgs e)
+    {
+        _settings.ThemeMode = _settings.ThemeMode switch
+        {
+            "Auto" => "Light",
+            "Light" => "Dark",
+            _ => "Auto"
+        };
+        SettingsStore.Save();
+        _uiReady = false;
+        CmbThemeMode.SelectedIndex = _settings.ThemeMode switch
+        {
+            "Light" => 1,
+            "Dark" => 2,
+            _ => 0
+        };
+        _uiReady = true;
+        ApplyThemeAndBgUi();
+        Toast("主题已切换：" + (_settings.ThemeMode == "Auto" ? "按时间自动" : _settings.ThemeMode == "Light" ? "浅色" : "深色"));
+    }
+
+    private void ThemeSetting_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_uiReady) return;
+        if (CmbThemeMode.SelectedItem is ComboBoxItem { Tag: string mode })
+        {
+            _settings.ThemeMode = mode;
+            SettingsStore.Save();
+            ApplyThemeAndBgUi();
+        }
+    }
+
+    private void LightHours_Changed(object? sender, NumericUpDownValueChangedEventArgs e)
+    {
+        if (!_uiReady) return;
+        _settings.LightStartHour = (int)Math.Clamp(NumLightStart.Value ?? 6, 0, 23);
+        _settings.LightEndHour = (int)Math.Clamp(NumLightEnd.Value ?? 18, 1, 24);
+        SettingsStore.Save();
+        ApplyThemeAndBgUi();
+    }
+
+    private void BgStyle_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_uiReady) return;
+        if (CmbBgStyle.SelectedItem is ComboBoxItem { Tag: string style })
+        {
+            _settings.BackgroundStyle = style;
+            SettingsStore.Save();
+            ApplyThemeAndBgUi();
+        }
+    }
+
+    private void NotifChannel_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_uiReady) return;
+        if (CmbNotifChannel.SelectedItem is ComboBoxItem { Tag: string tag })
+        {
+            _settings.UseWindowsNativeNotifications = tag != "overlay";
+            SettingsStore.Save();
+        }
     }
 
     private void Setting_Changed(object? sender, RoutedEventArgs e)
@@ -116,6 +234,7 @@ public partial class MainWindow
         _settings.AutoReconnect = ChkAutoReconnect.IsChecked == true;
         _settings.SyncClipboard = ChkSyncClipboard.IsChecked == true;
         _settings.SyncNotifications = ChkSyncNotifications.IsChecked == true;
+        _settings.AutoCopyNotificationCode = ChkAutoCopyCode.IsChecked == true;
         _settings.SyncApps = ChkSyncApps.IsChecked == true;
         _settings.SyncSms = ChkSyncSms.IsChecked == true;
         SettingsStore.Save();
@@ -771,15 +890,32 @@ public partial class MainWindow
 
     private void BtnOpenAuthor_Click(object? sender, RoutedEventArgs e) => OpenUrl(AuthorUrl);
 
-    private void ShowInfo(string title, string body)
+    private Action? _infoExtraAction;
+
+    private void ShowInfo(string title, string body, string? extraButtonText = null, Action? extraAction = null)
     {
         TxtInfoTitle.Text = title;
         TxtInfoBody.Text = body;
+        _infoExtraAction = extraAction;
+        BtnInfoExtra.IsVisible = !string.IsNullOrWhiteSpace(extraButtonText) && extraAction is not null;
+        BtnInfoExtra.Content = extraButtonText ?? "";
         InfoOverlay.IsVisible = true;
         AnimateIn(InfoOverlay, 8, 200);
     }
 
-    private void BtnInfoClose_Click(object? sender, RoutedEventArgs e) => InfoOverlay.IsVisible = false;
+    private void BtnInfoExtra_Click(object? sender, RoutedEventArgs e)
+    {
+        var act = _infoExtraAction;
+        InfoOverlay.IsVisible = false;
+        _infoExtraAction = null;
+        act?.Invoke();
+    }
+
+    private void BtnInfoClose_Click(object? sender, RoutedEventArgs e)
+    {
+        InfoOverlay.IsVisible = false;
+        _infoExtraAction = null;
+    }
 
     private void ShowKeyboardHelp_Click(object? sender, RoutedEventArgs e)
     {
