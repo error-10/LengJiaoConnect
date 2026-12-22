@@ -35,7 +35,7 @@ public partial class MainWindow
     private static string ResolveCurrentVersion()
     {
         var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v == null ? "3.3.1" : $"{v.Major}.{v.Minor}.{v.Build}";
+        return v == null ? "3.3.2" : $"{v.Major}.{v.Minor}.{v.Build}";
     }
 
     private void WireHelperEvents(HelperClient helper, int epoch)
@@ -416,7 +416,11 @@ public partial class MainWindow
 
             var install = await ConfirmAsync(
                 "安装手机助手",
-                "剪贴板同步、通知转发、短信读取与应用列表同步依赖手机端辅助应用（约 160 KB，仅需安装一次）。\n\n安装后需授予「读取短信」与「通知使用权」两项权限。",
+                "剪贴板同步、通知转发、短信读取与应用列表同步依赖手机端辅助应用（约 165 KB，仅需安装一次）。\n\n" +
+                "国产手机建议先在「开发者选项」中开启对应开关以支持自动安装与自动授权：\n" +
+                "• 小米/红米：开启「USB 安装」与「USB 调试（安全设置）」\n" +
+                "• OPPO/一加/真我：开启「禁止权限监控」\n" +
+                "• vivo/iQOO：开启「USB 安装」  ·  华为/荣耀：关闭「监控 ADB 安装应用」",
                 "安装",
                 "暂不安装");
 
@@ -433,53 +437,116 @@ public partial class MainWindow
         if (string.IsNullOrEmpty(_serial)) { if (interactive) Toast("请先连接设备", true); return false; }
         if (!File.Exists(HelperApkPath)) { if (interactive) Toast("找不到助手 APK：" + HelperApkPath, true); return false; }
 
+        var serial = _serial;
         BtnInstallHelper.IsEnabled = false;
-        if (interactive) Busy("正在安装助手…", true);
+        using var installCts = new System.Threading.CancellationTokenSource();
+        if (interactive)
+        {
+            Busy("正在安装助手…", true,
+                "若手机弹出安装确认框，请在手机端点击「安装」",
+                () => installCts.Cancel());
+        }
+
+        var installedOk = false;
+        var canceled = false;
         try
         {
-            var r = await Adb.InstallApkAsync(_serial, HelperApkPath, allowDowngrade: true, grantPermissions: true);
-            if (!r.Success)
+            var r = await Adb.InstallApkAsync(serial, HelperApkPath, allowDowngrade: true, grantPermissions: true, ct: installCts.Token);
+            if (installCts.IsCancellationRequested)
             {
-                if (interactive) Toast("安装失败：" + r.Message, true);
-                Log.Warn("助手安装失败：" + r.Message);
-                return false;
+                canceled = true;
+                // 用户点取消时再复查一次，若手机侧其实已经装上则继续后续建连与权限引导
+                if (!await Adb.IsInstalledAsync(serial, "com.lengjiao.helper"))
+                {
+                    if (interactive) Toast("已取消安装助手");
+                    return false;
+                }
+            }
+            else if (!r.Success)
+            {
+                // 部分国产 ROM 自定义安装器会在手机端装完但返回非标准退出码，复查一次包状态
+                if (!await Adb.IsInstalledAsync(serial, "com.lengjiao.helper"))
+                {
+                    if (interactive) Toast("安装失败：" + r.Message, true);
+                    Log.Warn("助手安装失败：" + r.Message);
+                    return false;
+                }
+                Log.Warn("adb install 返回异常但检测到助手已安装：" + r.Message);
             }
 
-            await Adb.ShellAsync(_serial, "cmd notification allow_listener com.lengjiao.helper/com.lengjiao.helper.HelperService");
-            await Adb.ShellAsync(_serial, "pm grant com.lengjiao.helper android.permission.READ_SMS");
+            installedOk = true;
+            if (interactive)
+                Busy("正在配置权限并连接助手…", true, "正在尝试自动解锁受限设置并授予权限");
+
+            await TryAutoGrantHelperPermissionsAsync(serial);
             await RefreshHelperStatusAsync();
-
-            if (_helper != null)
-            {
-                _helper.Dispose();
-                _helper = null;
-            }
-            var helper = new HelperClient(_serial);
-            var epoch = _deviceEpoch;
-            _helper = helper;
-            WireHelperEvents(helper, epoch);
-
-            if (await helper.ConnectAsync())
-            {
-                await helper.CheckPermissionAsync();
-                if (_settings.SyncApps) await RequestAppsAsync();
-                if (_settings.SyncSms) await RequestSmsAsync();
-                await helper.RequestMediaAsync();
-                if (interactive) Toast("助手已就绪并建立连接", success: true);
-            }
-            else if (interactive)
-            {
-                Toast("助手已安装但暂未连接，请确认已开启通知使用权", true);
-            }
-
-            await EnsureHelperPermissionsAsync(interactive);
-            return true;
+            await ConnectHelperAfterInstallAsync(serial, interactive);
         }
         finally
         {
+            // 务必在弹出任何权限引导对话框之前关闭 BusyOverlay，杜绝遮罩压死弹窗
             if (interactive) Busy("", false);
             BtnInstallHelper.IsEnabled = true;
         }
+
+        if (installedOk && !canceled)
+            await EnsureHelperPermissionsAsync(interactive);
+        return installedOk;
+    }
+
+    private async Task TryAutoGrantHelperPermissionsAsync(string serial)
+    {
+        // 1. 解锁 Android 13+ 侧载受限设置（解决「通知使用权」开关呈灰色无法打开的问题）
+        var r1 = await Adb.ShellAsync(serial, "appops set com.lengjiao.helper ACCESS_RESTRICTED_SETTINGS allow", 8000);
+        if (!r1.Ok) Log.Warn("解锁受限设置未生效：" + r1.Best);
+
+        // 2. 授予通知使用权：优先用 cmd notification allow_listener，失败则尝试写入 enabled_notification_listeners
+        const string component = "com.lengjiao.helper/com.lengjiao.helper.HelperService";
+        var r2 = await Adb.ShellAsync(serial, $"cmd notification allow_listener {component}", 8000);
+        var notifGranted = await ProbeNotificationPermissionAsync();
+        if (!notifGranted)
+        {
+            if (!r2.Ok) Log.Warn("cmd notification allow_listener 未生效：" + r2.Best);
+            var existing = (await Adb.ShellTextAsync(serial, "settings get secure enabled_notification_listeners", 6000)).Trim();
+            var next = string.IsNullOrEmpty(existing) || existing == "null"
+                ? component
+                : (existing.Contains(component, StringComparison.Ordinal) ? existing : existing + ":" + component);
+            var r2b = await Adb.ShellAsync(serial, $"settings put secure enabled_notification_listeners {Adb.Quote(next)}", 8000);
+            if (!r2b.Ok) Log.Warn("写入 enabled_notification_listeners 未生效：" + r2b.Best);
+        }
+
+        // 3. 授予读取短信权限
+        var r3 = await Adb.ShellAsync(serial, "pm grant com.lengjiao.helper android.permission.READ_SMS", 8000);
+        if (!r3.Ok) Log.Warn("pm grant READ_SMS 未生效：" + r3.Best);
+    }
+
+    private async Task<bool> ConnectHelperAfterInstallAsync(string serial, bool interactive)
+    {
+        if (!string.Equals(_serial, serial, StringComparison.Ordinal)) return false;
+
+        if (_helper != null)
+        {
+            _helper.Dispose();
+            _helper = null;
+        }
+        var helper = new HelperClient(serial);
+        var epoch = _deviceEpoch;
+        _helper = helper;
+        WireHelperEvents(helper, epoch);
+
+        if (await helper.ConnectAsync())
+        {
+            await helper.CheckPermissionAsync();
+            if (_settings.SyncApps) await RequestAppsAsync();
+            if (_settings.SyncSms) await RequestSmsAsync();
+            await helper.RequestMediaAsync();
+            if (interactive) Toast("助手已就绪并建立连接", success: true);
+            return true;
+        }
+
+        if (interactive)
+            Toast("助手已安装，请按提示完成权限授权后自动连接", true);
+        return false;
     }
 
     private async Task EnsureHelperPermissionsAsync(bool interactive)
@@ -488,8 +555,17 @@ public partial class MainWindow
 
         try
         {
+            var serial = _serial;
+            var epoch = _deviceEpoch;
             var notifOk = await ProbeNotificationPermissionAsync();
             var smsOk = await ProbeSmsPermissionAsync();
+
+            if (!notifOk || !smsOk)
+            {
+                await TryAutoGrantHelperPermissionsAsync(serial);
+                notifOk = await ProbeNotificationPermissionAsync();
+                smsOk = await ProbeSmsPermissionAsync();
+            }
 
             _helperSms = smsOk;
             _helperNotif = notifOk;
@@ -500,42 +576,87 @@ public partial class MainWindow
             if (!notifOk)
             {
                 var open = await ConfirmAsync(
-                    "未开启通知使用权",
-                    "需在手机的「通知使用权」中勾选「棱角互联助手」，以启用剪贴板与通知同步。是否立即在手机端打开该设置页？",
-                    "打开设置",
+                    "需要开启「通知使用权」",
+                    "自动授权被手机系统拦截。建议在手机「开发者选项」开启安全调试开关（小米：USB 调试（安全设置）；OPPO/一加：禁止权限监控），开启后重新点击「安装 / 更新助手」即可自动完成。\n\n" +
+                    "也可现在手动授权：在系统「通知使用权 / 设备与应用通知」中勾选「棱角互联助手」（注意：不是应用信息里的「允许通知」，该开关置灰属正常；若通知使用权里开关呈灰色，请先在应用详情右上角「⋮ → 允许受限设置」解锁）。",
+                    "打开通知使用权",
                     "稍后手动设置");
 
                 if (open)
                 {
-                    await Adb.ShellAsync(_serial, "am start -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
-                    notifOk = await WaitForPermissionAsync(ProbeNotificationPermissionAsync, 90);
-                    _helperNotif = notifOk;
-                    UpdateHomeHelper();
-                    Toast(notifOk ? "通知使用权已授权" : "尚未检测到授权，稍后可在设置页重试", !notifOk, notifOk);
+                    var r = await Adb.ShellAsync(serial, "am start -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS", 8000);
+                    if (!r.Ok)
+                        await Adb.ShellAsync(serial, "am start -a android.settings.SETTINGS", 8000);
+                    Toast("已在手机打开设置页，开启「通知使用权」后将自动连接");
+                    _ = PollPermissionsAndReconnectAsync(serial, epoch, watchNotif: true, watchSms: false);
                 }
             }
 
             if (!smsOk)
             {
                 var open = await ConfirmAsync(
-                    "未开启短信权限",
-                    "读取短信需单独授予「棱角互联助手」短信权限。是否立即在手机端打开应用详情页？",
-                    "打开设置",
+                    "需要开启「读取短信」权限",
+                    "如需同步短信与验证码，请为「棱角互联助手」授予「短信」权限（若刚才「通知使用权」为灰色，也可在此页面右上角「⋮ → 允许受限设置」一并解锁）。\n\n" +
+                    "是否立即在手机端打开助手的应用详情页？",
+                    "打开应用详情",
                     "稍后手动设置");
 
                 if (open)
                 {
-                    await Adb.ShellAsync(_serial, "am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.lengjiao.helper");
-                    smsOk = await WaitForPermissionAsync(ProbeSmsPermissionAsync, 90);
-                    _helperSms = smsOk;
-                    UpdateHomeHelper();
-                    Toast(smsOk ? "短信权限已授权" : "尚未检测到授权，稍后可在设置页重试", !smsOk, smsOk);
+                    await Adb.ShellAsync(serial, "am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.lengjiao.helper", 8000);
+                    Toast("已在手机打开应用详情页，授权后将自动生效");
+                    _ = PollPermissionsAndReconnectAsync(serial, epoch, watchNotif: !notifOk, watchSms: true);
                 }
             }
         }
         catch (Exception ex)
         {
             Log.Warn("检查助手权限失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>后台非阻塞轮询权限状态（最长 90 秒），检测到用户授权后自动刷新并重连助手。</summary>
+    private async Task PollPermissionsAndReconnectAsync(string serial, int epoch, bool watchNotif, bool watchSms)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        var notifDone = !watchNotif;
+        var smsDone = !watchSms;
+
+        while (DateTime.UtcNow < deadline && (!notifDone || !smsDone))
+        {
+            await Task.Delay(2000);
+            if (_deviceEpoch != epoch || !string.Equals(_serial, serial, StringComparison.Ordinal)) return;
+
+            try
+            {
+                if (!notifDone && await ProbeNotificationPermissionAsync())
+                {
+                    notifDone = true;
+                    _helperNotif = true;
+                    await RefreshHelperStatusAsync();
+                    if (_helper is not { IsConnected: true })
+                        await ConnectHelperAfterInstallAsync(serial, interactive: false);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        UpdateHomeHelper();
+                        Toast("通知使用权已授权，助手已自动连接", success: true);
+                    });
+                }
+
+                if (!smsDone && await ProbeSmsPermissionAsync())
+                {
+                    smsDone = true;
+                    _helperSms = true;
+                    if (_helper is { IsConnected: true } && _settings.SyncSms)
+                        await RequestSmsAsync();
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        UpdateHomeHelper();
+                        Toast("短信权限已授权", success: true);
+                    });
+                }
+            }
+            catch { }
         }
     }
 
@@ -556,22 +677,6 @@ public partial class MainWindow
         await Adb.ShellAsync(_serial, "pm grant com.lengjiao.helper android.permission.READ_SMS");
         dumpsys = await Adb.ShellTextAsync(_serial, "dumpsys package com.lengjiao.helper | grep READ_SMS");
         return dumpsys.Contains("granted=true");
-    }
-
-    private static async Task<bool> WaitForPermissionAsync(Func<Task<bool>> probe, int timeoutSeconds)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
-        while (DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(2000);
-            try
-            {
-                if (await probe()) return true;
-            }
-            catch { }
-        }
-
-        return false;
     }
 
     private void UpdateHomeHelper()
@@ -934,11 +1039,11 @@ public partial class MainWindow
         ShowInfo("新手教程",
             "首次使用步骤：\n\n" +
             "1. 手机端：打开「设置 → 关于手机」，连续点击版本号开启开发者选项，启用「USB 调试」；\n" +
-            "2. 通过数据线连接电脑，手机弹出「允许 USB 调试」时勾选「始终允许」；\n" +
-            "3. 无线连接：在手机端打开「无线调试 → 使用配对码配对设备」，点击顶栏设备胶囊并展开「无线配对」，填入 IP、配对端口与 6 位配对码；\n" +
-            "4. 首次连接将提示安装手机助手（约 160 KB），按引导授予「通知使用权」与「读取短信」权限；不授权仍可正常使用投屏与文件管理；\n" +
-            "5. 在概览页点击「开始投屏」，或在应用页点击任意图标即可启动应用并同步投屏。\n\n" +
-            "文件页支持拖拽上传、面包屑导航、快捷键（F5 刷新 / Backspace 上级 / F2 重命名 / Delete 删除）以及 Root 文件中转。");
+            "2. 国产手机建议同时开启安全调试开关以实现免确认安装与自动授权（小米/红米：USB 安装 + USB 调试（安全设置）；OPPO/一加：禁止权限监控；vivo：USB 安装；华为/荣耀：关闭监控 ADB 安装应用）；\n" +
+            "3. 数据线连接电脑，手机弹出「允许 USB 调试」时勾选「始终允许」；无线连接请在手机「无线调试 → 使用配对码配对设备」后，点顶栏设备胶囊展开「无线配对」；\n" +
+            "4. 首次连接将提示安装手机助手（约 165 KB）；如手动授权，请在系统「通知使用权」中勾选（若为灰色，先在应用详情右上角「⋮ → 允许受限设置」解锁）；\n" +
+            "5. 在概览页点击「开始投屏」，或在应用页左键启动、右键管理应用。\n\n" +
+            "文件页支持拖拽上传、面包屑与房子主页键、右键菜单、快捷键（F5 刷新 / Backspace 上级 / F2 重命名 / Delete 删除）以及 Root 文件中转。");
     }
 
     private void BtnOpenLogs_Click(object? sender, RoutedEventArgs e)

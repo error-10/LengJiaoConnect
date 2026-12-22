@@ -97,6 +97,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
     private DateTime _lastReconnect = DateTime.MinValue;
     private string? _lastClip;
     private TaskCompletionSource<bool?>? _dialogTcs;
+    private Action? _busyCancelAction;
 
     public MainWindow()
     {
@@ -447,6 +448,13 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         {
             e.Handled = true;
             InfoOverlay.IsVisible = false;
+            return;
+        }
+
+        if (BusyOverlay.IsVisible && e.Key == Key.Escape && _busyCancelAction is not null)
+        {
+            e.Handled = true;
+            BtnBusyCancel_Click(null, new RoutedEventArgs());
             return;
         }
 
@@ -1199,10 +1207,23 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
         tcs?.TrySetResult(false);
     }
 
-    private void Busy(string text, bool on)
+    private void Busy(string text, bool on, string? subText = null, Action? onCancel = null)
     {
         BusyOverlay.IsVisible = on;
         TxtBusy.Text = text;
+        TxtBusySub.Text = subText ?? "";
+        TxtBusySub.IsVisible = on && !string.IsNullOrWhiteSpace(subText);
+        _busyCancelAction = on ? onCancel : null;
+        BtnBusyCancel.IsVisible = on && onCancel is not null;
+    }
+
+    private void BtnBusyCancel_Click(object? sender, RoutedEventArgs e)
+    {
+        var act = _busyCancelAction;
+        _busyCancelAction = null;
+        BtnBusyCancel.IsVisible = false;
+        BusyOverlay.IsVisible = false;
+        try { act?.Invoke(); } catch { }
     }
 
     // ───────────────────────── 拖拽 ─────────────────────────
