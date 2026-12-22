@@ -310,7 +310,7 @@
                             </Button>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                 <Ellipse x:Name="BadgeNavUpdate" Width="7" Height="7" Fill="#F97316" IsVisible="False" ToolTip.Tip="发现新版本" VerticalAlignment="Center" />
-                                <TextBlock x:Name="TxtSideVersion" Text="v3.3.2" FontSize="10.5" Foreground="{DynamicResource AppInkMute}" VerticalAlignment="Center" />
+                                <TextBlock x:Name="TxtSideVersion" Text="v3.4.0" FontSize="10.5" Foreground="{DynamicResource AppInkMute}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>
@@ -952,7 +952,7 @@
                                                     <StackPanel Spacing="2">
                                                         <TextBlock Classes="overline" Text="WINDOWS 客户端" />
                                                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                            <TextBlock x:Name="TxtVersion" Text="v3.3.2" FontSize="18" FontWeight="Bold" />
+                                                            <TextBlock x:Name="TxtVersion" Text="v3.4.0" FontSize="18" FontWeight="Bold" />
                                                             <TextBlock x:Name="TxtRemoteVersion" Text="等待检查" Classes="caption" VerticalAlignment="Center" />
                                                         </StackPanel>
                                                     </StackPanel>
@@ -1197,9 +1197,9 @@
         <!-- 软件更新弹窗 -->
         <Grid x:Name="UpdateOverlay" ZIndex="42" IsVisible="False" Background="{DynamicResource AppOverlayScrim}">
             <Border Background="{DynamicResource AppPopoverBg}" BorderBrush="{DynamicResource AppPopoverBorder}" BorderThickness="1"
-                    CornerRadius="20" Padding="26" Width="468" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    CornerRadius="20" Padding="26" Width="548" VerticalAlignment="Center" HorizontalAlignment="Center"
                     BoxShadow="0 24 60 0 #66000000">
-                <StackPanel Spacing="16">
+                <StackPanel Spacing="15">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
                         <Border Grid.Column="0" Width="44" Height="44" CornerRadius="12" Background="{DynamicResource AppBrandSoft}">
                             <TextBlock Classes="ficon" Text="&#xE777;" FontSize="20" Foreground="{DynamicResource AppBrand}" />
@@ -1208,21 +1208,33 @@
                             <TextBlock Text="发现新版本" FontSize="20" FontWeight="Bold" />
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <Border CornerRadius="6" Background="{DynamicResource AppSubtleBg}" Padding="8,2">
-                                    <TextBlock x:Name="TxtUpdateModalCurrent" Text="v3.3.2" FontSize="12" Foreground="{DynamicResource AppInkDim}" />
+                                    <TextBlock x:Name="TxtUpdateModalCurrent" Text="v3.4.0" FontSize="12" Foreground="{DynamicResource AppInkDim}" />
                                 </Border>
                                 <TextBlock Text="→" Foreground="{DynamicResource AppInkMute}" VerticalAlignment="Center" />
                                 <Border CornerRadius="6" Background="{DynamicResource AppBrandSoft}" Padding="8,2">
-                                    <TextBlock x:Name="TxtUpdateModalTarget" Text="v3.2.7" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AppBrand}" />
+                                    <TextBlock x:Name="TxtUpdateModalTarget" Text="v3.4.1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AppBrand}" />
                                 </Border>
                             </StackPanel>
                         </StackPanel>
                     </Grid>
                     <TextBlock x:Name="TxtUpdateModalMeta" Classes="caption" Text="" />
                     <TextBlock x:Name="TxtUpdateModalBody" TextWrapping="Wrap" FontSize="13.5" LineHeight="22" />
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-                        <Button Grid.Column="0" Classes="Basic" Content="忽略此版本" Click="BtnUpdateSkip_Click" />
-                        <Button Grid.Column="2" Classes="Basic" Content="稍后提醒" Click="BtnUpdateLater_Click" />
-                        <Button Grid.Column="3" Classes="Flat" Content="前往下载" Click="BtnUpdateGo_Click" />
+
+                    <!-- 一键下载进度区 -->
+                    <StackPanel x:Name="PanelUpdateProgress" Spacing="6" IsVisible="False">
+                        <ProgressBar x:Name="BarUpdateDownload" Minimum="0" Maximum="100" Value="0" Height="6" />
+                        <TextBlock x:Name="TxtUpdateProgress" Classes="caption" Text="" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Border CornerRadius="10" Background="{DynamicResource AppSubtleBg}" BorderBrush="{DynamicResource AppSubtleBorder}" BorderThickness="1" Padding="11,8">
+                        <TextBlock Text="如无法下载，请挂梯子，或前往官网浏览器下载" Classes="caption" TextWrapping="Wrap" />
+                    </Border>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <Button x:Name="BtnUpdateSkip" Grid.Column="0" Classes="Basic" Padding="13,8" Content="忽略此版本" Click="BtnUpdateSkip_Click" />
+                        <Button x:Name="BtnUpdateLater" Grid.Column="2" Classes="Basic" Padding="13,8" Content="稍后提醒" Click="BtnUpdateLater_Click" />
+                        <Button x:Name="BtnUpdateWebsite" Grid.Column="3" Classes="Basic" Padding="13,8" Content="官网下载" Click="BtnUpdateWebsite_Click" />
+                        <Button x:Name="BtnUpdateGo" Grid.Column="4" Classes="Flat" Padding="15,8" Content="立即一键更新" Click="BtnUpdateGo_Click" />
                     </Grid>
                 </StackPanel>
             </Border>

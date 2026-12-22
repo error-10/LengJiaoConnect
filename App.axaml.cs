@@ -14,6 +14,21 @@ public partial class App : Application
 {
     private static Mutex? _mutex;
 
+    public static void ReleaseSingleInstanceMutex()
+    {
+        try
+        {
+            _mutex?.ReleaseMutex();
+        }
+        catch { }
+        try
+        {
+            _mutex?.Dispose();
+            _mutex = null;
+        }
+        catch { }
+    }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()

@@ -32,6 +32,7 @@ if (-not (Test-Path $androidJar)) {
 $jdk = $env:JAVA_HOME
 if (-not $jdk -or -not (Test-Path (Join-Path $jdk 'bin\javac.exe'))) {
     $candidates = @()
+    $candidates += Get-ChildItem 'C:\Program Files\Microsoft\jdk-*' -Directory -ErrorAction SilentlyContinue
     $candidates += Get-ChildItem 'C:\Program Files\Eclipse Adoptium\jdk-*' -Directory -ErrorAction SilentlyContinue
     $candidates += Get-ChildItem 'C:\Program Files\Java\jdk-*' -Directory -ErrorAction SilentlyContinue
     $candidates += Get-ChildItem 'C:\Program Files\Android\Android Studio\jbr' -Directory -ErrorAction SilentlyContinue

@@ -202,6 +202,9 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
 
         StartPerfTimer();
 
+        if (Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase)))
+            Toast($"已成功更新至 v{CurrentVersion}", success: true);
+
         _themeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _themeTimer.Tick += (_, _) =>
         {
@@ -280,6 +283,7 @@ public partial class MainWindow : SukiUI.Controls.SukiWindow
                 await Task.WhenAny(HelperClient.RemoveForwardAsync(serial), Task.Delay(1200));
         }
         catch { }
+        App.ReleaseSingleInstanceMutex();
         Close();
         if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.Shutdown();

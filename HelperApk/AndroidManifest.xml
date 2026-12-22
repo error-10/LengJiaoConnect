@@ -1,19 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lengjiao.helper"
-    android:versionCode="7"
-    android:versionName="1.5">
+    android:versionCode="8"
+    android:versionName="1.6">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
 
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    
+
     <application
         android:label="棱角互联助手"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false">
-        
+
+        <!-- 无桌面图标的透明唤醒入口：供 PC 端通过 ADB 解除 STOPPED 冻结态并拉起本地服务与通知重绑 -->
+        <activity android:name=".WakeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:finishOnTaskLaunch="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service android:name=".HelperService"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
@@ -21,6 +29,6 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-        
+
     </application>
 </manifest>

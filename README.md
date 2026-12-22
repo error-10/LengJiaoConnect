@@ -42,7 +42,7 @@
 
 ## 快速上手
 
-1. 前往 [Releases](https://github.com/error-10/LengJiaoConnect/releases/latest) 下载 `LengJiaoConnect-x.x.x-win64.zip` 并解压运行 `LengJiaoConnect.exe`（需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)）。
+1. 前往 [Releases](https://github.com/error-10/LengJiaoConnect/releases/latest) 下载安装版 **`LengJiaoConnect-Setup-x.x.x.exe`** 一键安装（后续版本支持软件内「立即一键更新」自动下载并静默覆盖升级；也提供绿色版 `LengJiaoConnect-x.x.x-win64.zip`，需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)）。
 2. **有线连接**：在手机「开发者选项」中打开 **USB 调试**，数据线连接电脑并在手机端勾选始终允许。
 3. **无线连接（Android 11+）**：
    - 打开手机 **无线调试 → 使用配对码配对设备**；

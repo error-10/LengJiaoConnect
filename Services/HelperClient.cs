@@ -84,6 +84,7 @@ public sealed class HelperClient : IDisposable
 
         if (!forwarded) return false;
 
+        var wokeOnce = false;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             if (_disposed) return false;
@@ -114,7 +115,7 @@ public sealed class HelperClient : IDisposable
                 await writer.WriteLineAsync("{\"t\":\"ping\"}".AsMemory(), handshakeCts.Token).ConfigureAwait(false);
                 var firstLine = await reader.ReadLineAsync(handshakeCts.Token).ConfigureAwait(false);
                 if (firstLine == null)
-                    throw new IOException("手机端助手未响应（服务未启动或未授予通知使用权）");
+                    throw new IOException("手机端助手未响应（服务未启动或后台被系统冻结）");
 
                 if (_disposed)
                 {
@@ -143,10 +144,45 @@ public sealed class HelperClient : IDisposable
                 try { writer?.Dispose(); } catch { }
                 try { tcp?.Dispose(); } catch { }
                 Log.Warn("Helper", $"连接尝试 {attempt + 1}/3 失败：{ex.Message}");
-                if (attempt < 2) await Task.Delay(350, ct).ConfigureAwait(false);
+                if (attempt < 2)
+                {
+                    if (!wokeOnce)
+                    {
+                        wokeOnce = true;
+                        await WakeHelperOnPhoneAsync(Serial, ct).ConfigureAwait(false);
+                        await Task.Delay(550, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await Task.Delay(400, ct).ConfigureAwait(false);
+                    }
+                }
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// 国产 ROM（ColorOS / MIUI / OriginOS 等）在未开启自启动时，即使已授通知使用权也不会自动拉起纯后台包。
+    /// 通过 ADB 放行后台白名单并显式唤起透明 WakeActivity，可立即解除 STOPPED 冻结态并启动 Socket 服务。
+    /// </summary>
+    public static async Task WakeHelperOnPhoneAsync(string serial, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(serial)) return;
+        try
+        {
+            const string cmd =
+                "dumpsys deviceidle whitelist +com.lengjiao.helper >/dev/null 2>&1; " +
+                "appops set com.lengjiao.helper RUN_IN_BACKGROUND allow >/dev/null 2>&1; " +
+                "appops set com.lengjiao.helper RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; " +
+                "am start -n com.lengjiao.helper/.WakeActivity >/dev/null 2>&1";
+            await Adb.ShellAsync(serial, cmd, 5000, ct).ConfigureAwait(false);
+            Log.Info("Helper", $"已向 {serial} 发送助手唤醒与后台白名单指令");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Helper", "唤醒手机助手失败：" + ex.Message);
+        }
     }
 
     private async Task ReadLoopAsync(CancellationToken ct)

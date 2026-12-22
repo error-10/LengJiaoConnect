@@ -21,11 +21,14 @@ public partial class MainWindow
 {
     private DateTime _lastUpdateCheckUtc = DateTime.MinValue;
     private string? _availableRemoteVersion;
+    private string? _availableRemoteDownloadUrl;
     private string _lastUpdateServerStamp = "";
+    private System.Threading.CancellationTokenSource? _updateDownloadCts;
 
     private const string RunKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "LengJiaoConnect";
     private const string RepoUrl = "https://github.com/error-10/LengJiaoConnect";
+    private const string WebsiteUrl = "https://miqwq.com/index.php/%e6%a3%b1%e8%a7%92%e4%ba%92%e8%81%94-%e4%b8%80%e7%ab%99%e5%bc%8f%e7%ac%ac%e4%b8%89%e6%96%b9%e6%89%8b%e6%9c%ba%e7%94%b5%e8%84%91%e4%ba%92%e8%81%94%e8%bd%af%e4%bb%b6/";
     private const string VersionUrl = "https://biu.miqwq.com/index.html";
     private const string ExpectedPoem = "北冥有鱼，其名为鲲，鲲之大，一锅炖不下";
 
@@ -35,7 +38,7 @@ public partial class MainWindow
     private static string ResolveCurrentVersion()
     {
         var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v == null ? "3.3.2" : $"{v.Major}.{v.Minor}.{v.Build}";
+        return v == null ? "3.4.0" : $"{v.Major}.{v.Minor}.{v.Build}";
     }
 
     private void WireHelperEvents(HelperClient helper, int epoch)
@@ -336,8 +339,7 @@ public partial class MainWindow
             }
 
             var version = await Adb.ShellTextAsync(_serial, "dumpsys package com.lengjiao.helper | grep versionName");
-            var listeners = await Adb.ShellTextAsync(_serial, "settings get secure enabled_notification_listeners");
-            var granted = listeners.Contains("com.lengjiao.helper");
+            var granted = await ProbeNotificationPermissionAsync();
             var installedVer = version.Contains("versionName=") ? version.Split('=').Last().Trim() : "";
             TxtHelperStatus.Text = $"助手已安装{(installedVer.Length > 0 ? " · v" + installedVer : "")} · 通知监听{(granted ? "已授权" : "未授权")}";
             _helperInstalled = true;
@@ -518,6 +520,9 @@ public partial class MainWindow
         // 3. 授予读取短信权限
         var r3 = await Adb.ShellAsync(serial, "pm grant com.lengjiao.helper android.permission.READ_SMS", 8000);
         if (!r3.Ok) Log.Warn("pm grant READ_SMS 未生效：" + r3.Best);
+
+        // 4. 放行后台白名单并主动唤醒透明 WakeActivity，解除新装包 STOPPED 冻结态
+        await HelperClient.WakeHelperOnPhoneAsync(serial);
     }
 
     private async Task<bool> ConnectHelperAfterInstallAsync(string serial, bool interactive)
@@ -664,7 +669,12 @@ public partial class MainWindow
     {
         if (string.IsNullOrEmpty(_serial)) return false;
         var listeners = await Adb.ShellTextAsync(_serial, "settings get secure enabled_notification_listeners");
-        return listeners.Contains("com.lengjiao.helper");
+        if (listeners.Contains("com.lengjiao.helper", StringComparison.Ordinal)) return true;
+
+        // Android 14+ / ColorOS 等新版系统已将通知监听白名单迁至 NotificationManagerService 内部，兜底查 dumpsys
+        var dump = await Adb.ShellTextAsync(_serial,
+            "dumpsys notification | grep -E 'com\\.lengjiao\\.helper/(com\\.lengjiao\\.helper\\.)?HelperService'", 6000);
+        return dump.Contains("com.lengjiao.helper", StringComparison.Ordinal);
     }
 
     private async Task<bool> ProbeSmsPermissionAsync()
@@ -754,7 +764,17 @@ public partial class MainWindow
             catch (Exception ex) { Log.Warn("助手重连失败：" + ex.Message); }
             Busy("", false);
             await RefreshHelperStatusAsync();
-            Toast(ok ? "助手已重新连接" : "助手连接失败，请确认手机端通知使用权处于开启状态", !ok, ok);
+            if (ok)
+            {
+                Toast("助手已重新连接", success: true);
+            }
+            else
+            {
+                var notifGranted = await ProbeNotificationPermissionAsync();
+                Toast(notifGranted
+                    ? "通知权限已开但手机冻结了助手后台，请在「耗电管理」开启允许自启动/后台运行，或在设置页更新助手"
+                    : "助手连接失败，请确认手机端「通知使用权 / 设备与应用通知」处于开启状态", true);
+            }
             return;
         }
 
@@ -893,6 +913,11 @@ public partial class MainWindow
             if (Version.TryParse(remote, out var rv) && Version.TryParse(CurrentVersion, out var cv) && rv > cv)
             {
                 _availableRemoteVersion = remote;
+                var dlMatch = Regex.Match(html, @"<div id=""download"">\s*(?<u>https?://[^<\s]+)\s*</div>");
+                _availableRemoteDownloadUrl = dlMatch.Success
+                    ? dlMatch.Groups["u"].Value.Trim()
+                    : $"{RepoUrl}/releases/download/v{remote}/LengJiaoConnect-Setup-{remote}.exe";
+
                 TxtRemoteVersion.Text = "可更新至 v" + remote;
                 TxtUpdateStatus.Text = $"检测到新版本 v{remote}（服务器校时 {_lastUpdateServerStamp} · 内容校验通过）";
                 SetUpdateBadge($"新版本 v{remote}", "#28FF8A65", "#FFB49A", true);
@@ -900,6 +925,7 @@ public partial class MainWindow
             }
 
             _availableRemoteVersion = null;
+            _availableRemoteDownloadUrl = null;
             TxtRemoteVersion.Text = "已是最新版本";
             TxtUpdateStatus.Text = $"当前已是最新版本（服务器校时 {_lastUpdateServerStamp} · 内容校验通过）";
             SetUpdateBadge("已是最新", "#1F56D364", "#7EE787", false);
@@ -944,7 +970,15 @@ public partial class MainWindow
         TxtUpdateModalMeta.Text = string.IsNullOrEmpty(_lastUpdateServerStamp)
             ? "内容与服务器时间校验通过"
             : $"内容校验通过 · 服务器校时 {_lastUpdateServerStamp}";
-        TxtUpdateModalBody.Text = $"新版本 v{remote} 已发布。前往发布页即可下载最新绿色版覆盖更新，你的配置、缓存与常用应用记录都会保留在本地目录中。";
+        TxtUpdateModalBody.Text = $"新版本 v{remote} 已发布。点击「立即一键更新」即可自动下载安装包并静默完成升级与重启，你的配置、缓存与常用应用记录将完整保留。";
+        PanelUpdateProgress.IsVisible = false;
+        BarUpdateDownload.IsIndeterminate = false;
+        BarUpdateDownload.Value = 0;
+        TxtUpdateProgress.Text = "";
+        BtnUpdateGo.Content = "立即一键更新";
+        BtnUpdateGo.IsEnabled = true;
+        BtnUpdateSkip.IsEnabled = true;
+        BtnUpdateLater.IsEnabled = true;
         UpdateOverlay.IsVisible = true;
         AnimateIn(UpdateOverlay, 8, 200);
     }
@@ -955,13 +989,181 @@ public partial class MainWindow
             ShowUpdateModal(_availableRemoteVersion, force: true);
     }
 
-    private void BtnUpdateGo_Click(object? sender, RoutedEventArgs e)
+    private void BtnUpdateWebsite_Click(object? sender, RoutedEventArgs e) => OpenUrl(WebsiteUrl);
+
+    private async void BtnUpdateGo_Click(object? sender, RoutedEventArgs e)
     {
-        UpdateOverlay.IsVisible = false;
-        OpenUrl(RepoUrl + "/releases");
+        // 下载进行中再次点击即为取消
+        if (_updateDownloadCts is not null)
+        {
+            _updateDownloadCts.Cancel();
+            return;
+        }
+
+        var remote = _availableRemoteVersion;
+        if (string.IsNullOrEmpty(remote))
+        {
+            OpenUrl(WebsiteUrl);
+            return;
+        }
+
+        var downloadUrl = string.IsNullOrWhiteSpace(_availableRemoteDownloadUrl)
+            ? $"{RepoUrl}/releases/download/v{remote}/LengJiaoConnect-Setup-{remote}.exe"
+            : _availableRemoteDownloadUrl;
+
+        await DownloadAndApplyUpdateAsync(remote, downloadUrl);
     }
 
-    private void BtnUpdateLater_Click(object? sender, RoutedEventArgs e) => UpdateOverlay.IsVisible = false;
+    private async Task DownloadAndApplyUpdateAsync(string remote, string downloadUrl)
+    {
+        var cts = new System.Threading.CancellationTokenSource();
+        _updateDownloadCts = cts;
+
+        PanelUpdateProgress.IsVisible = true;
+        BarUpdateDownload.IsIndeterminate = true;
+        BarUpdateDownload.Value = 0;
+        TxtUpdateProgress.Text = "正在连接更新服务器…";
+        BtnUpdateGo.Content = "取消下载";
+        BtnUpdateSkip.IsEnabled = false;
+        BtnUpdateLater.IsEnabled = false;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "LengJiaoConnect", "updates");
+        var targetExe = Path.Combine(tempDir, $"LengJiaoConnect-Setup-{remote}.exe");
+        var partFile = targetExe + ".part";
+
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            if (File.Exists(partFile)) File.Delete(partFile);
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("LengJiaoConnect/" + CurrentVersion);
+
+            using var resp = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            resp.EnsureSuccessStatusCode();
+
+            var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
+            if (totalBytes > 0) BarUpdateDownload.IsIndeterminate = false;
+
+            await using (var netStream = await resp.Content.ReadAsStreamAsync(cts.Token))
+            await using (var fs = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                var buffer = new byte[81920];
+                long received = 0;
+                var sw = Stopwatch.StartNew();
+                var lastReportMs = 0L;
+
+                while (true)
+                {
+                    var read = await netStream.ReadAsync(buffer, cts.Token);
+                    if (read <= 0) break;
+                    await fs.WriteAsync(buffer.AsMemory(0, read), cts.Token);
+                    received += read;
+
+                    var nowMs = sw.ElapsedMilliseconds;
+                    if (nowMs - lastReportMs >= 120 || (totalBytes > 0 && received >= totalBytes))
+                    {
+                        lastReportMs = nowMs;
+                        var secs = Math.Max(0.1, nowMs / 1000.0);
+                        var speedMb = received / 1024.0 / 1024.0 / secs;
+                        if (totalBytes > 0)
+                        {
+                            var pct = Math.Clamp(received * 100.0 / totalBytes, 0, 100);
+                            BarUpdateDownload.Value = pct;
+                            TxtUpdateProgress.Text = $"正在下载 v{remote}… {pct:0}%（{received / 1024.0 / 1024.0:0.0} / {totalBytes / 1024.0 / 1024.0:0.0} MB · {speedMb:0.0} MB/s）";
+                        }
+                        else
+                        {
+                            TxtUpdateProgress.Text = $"正在下载 v{remote}… {received / 1024.0 / 1024.0:0.0} MB（{speedMb:0.0} MB/s）";
+                        }
+                    }
+                }
+            }
+
+            // 校验下载产物：非空且为合法 Windows PE 可执行文件（MZ 头）
+            var fi = new FileInfo(partFile);
+            if (!fi.Exists || fi.Length < 1024 * 1024)
+                throw new InvalidDataException("安装包文件体积异常，可能未下载完整");
+
+            var magic = new byte[2];
+            using (var checkFs = File.OpenRead(partFile))
+                if (checkFs.Read(magic, 0, 2) < 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
+                    throw new InvalidDataException("下载内容不是有效的 Windows 安装程序");
+
+            if (File.Exists(targetExe)) File.Delete(targetExe);
+            File.Move(partFile, targetExe);
+
+            BarUpdateDownload.IsIndeterminate = true;
+            TxtUpdateProgress.Text = "下载完成，正在静默安装并自动重启…";
+            Log.Info("Update", $"安装包已就绪，启动静默升级：{targetExe}");
+
+            var installArgs = BuildSilentInstallerArgs();
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = targetExe,
+                Arguments = installArgs,
+                UseShellExecute = true
+            });
+
+            // 立即释放单实例互斥锁再安全退出，确保静默安装程序覆写并自动拉起新版时零竞争
+            App.ReleaseSingleInstanceMutex();
+            await Task.Delay(250);
+            RealExit();
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (File.Exists(partFile)) File.Delete(partFile); } catch { }
+            TxtUpdateProgress.Text = "已取消下载";
+            BarUpdateDownload.IsIndeterminate = false;
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(partFile)) File.Delete(partFile); } catch { }
+            Log.Warn("Update.Download", ex.Message);
+            BarUpdateDownload.IsIndeterminate = false;
+            TxtUpdateProgress.Text = $"下载失败：{ex.Message}。如无法下载，请挂梯子，或前往官网浏览器下载";
+            Toast("一键更新下载失败，请挂梯子或前往官网浏览器下载", true);
+        }
+        finally
+        {
+            _updateDownloadCts = null;
+            cts.Dispose();
+            BtnUpdateGo.Content = "立即一键更新";
+            BtnUpdateGo.IsEnabled = true;
+            BtnUpdateSkip.IsEnabled = true;
+            BtnUpdateLater.IsEnabled = true;
+        }
+    }
+
+    private static string BuildSilentInstallerArgs()
+    {
+        var baseArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CLOSEAPPLICATIONS";
+        var currentDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+        if (!string.IsNullOrWhiteSpace(currentDir) && CanWriteDirectory(currentDir))
+            return $"{baseArgs} /DIR=\"{currentDir}\"";
+        return baseArgs;
+    }
+
+    private static bool CanWriteDirectory(string dir)
+    {
+        try
+        {
+            var probe = Path.Combine(dir, ".ljc_write_probe_" + Guid.NewGuid().ToString("N"));
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void BtnUpdateLater_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_updateDownloadCts is not null) return;
+        UpdateOverlay.IsVisible = false;
+    }
 
     private void BtnUpdateSkip_Click(object? sender, RoutedEventArgs e)
     {
